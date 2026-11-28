@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "data:update": "node scripts/update-neighborhoods.mjs",
     "data:kansen": "node scripts/update-opportunities.mjs",
+    "data:bouwjaren": "node scripts/update-bouwjaren.mjs",
     "test": "node --test tests/*.test.js",
     "data:preview": "node scripts/build-preview-map.mjs"
   },

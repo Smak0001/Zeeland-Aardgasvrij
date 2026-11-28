@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
-  aggregeerWijken, beoordeel, bewonersIndicatie, klasseVan, percentielRangen, routeVan, routeVanGebied, strategieVan,
-  zeelandCijfers,
+  BOUWPERIODEN, aggregeerWijken, beoordeel, bewonersIndicatie, bouwjaarProfiel, bouwperiodeVanJaar, klasseVan, metRoute,
+  percentielRangen, routeVan, routeVanGebied, strategieVan, voegBouwjarenToe, zeelandCijfers,
 } from '../src/lib/opportunities.js'
 
 const kansen = JSON.parse(readFileSync(new URL('../public/data/zeeland-kansen.json', import.meta.url)))
@@ -70,6 +70,62 @@ test('een wijk krijgt de route met de meeste woningen, ook als die over variante
   assert.equal(wijk.route, 'warmtenet')
   assert.equal(routeVanGebied(wijk), 'warmtenet')
   assert.equal(routeVanGebied({ variant: 's1a' }), 'all-electric')
+})
+
+test('vergelijken op één route geeft elk gebied de kosten van die route', () => {
+  const routes = {
+    'all-electric': { variant: 's1a', kosten: 300, kostenTotaal: 3000, jaarlastenWoning: 900, gasNa: 0, elekNa: 20 },
+    warmtenet: null,
+    hybride: { variant: 's4b', kosten: 100, kostenTotaal: 1000, jaarlastenWoning: 500, gasNa: 10, elekNa: 15, groenGas: false },
+  }
+  const origineel = [buurt('BU1', 100, 10, { variant: 's4b', kostenTotaal: 1000, routes })]
+  assert.equal(metRoute(origineel, ''), origineel)
+
+  const [allElectric] = metRoute(origineel, 'all-electric')
+  assert.equal(allElectric.kosten, 300)
+  assert.equal(allElectric.variant, 's1a')
+  assert.equal(allElectric.jaarlastenWoning, 900)
+  assert.equal(allElectric.goedkoopsteKosten, 100)
+  assert.equal(allElectric.goedkoopsteVariant, 's4b')
+
+  const [warmtenet] = metRoute(origineel, 'warmtenet')
+  assert.equal(warmtenet.kosten, null)
+  assert.equal(beoordeel([warmtenet]).get('BU1').klasse, 'onbekend')
+
+  // Zonder groen gas is hybride geen optie, ook al lijkt het goedkoper.
+  const [hybride] = metRoute(origineel, 'hybride')
+  assert.equal(hybride.groenGas, false)
+  assert.equal(hybride.kosten, null)
+  const metGroenGas = [{ ...origineel[0], routes: { ...routes, hybride: { ...routes.hybride, groenGas: true } } }]
+  assert.equal(metRoute(metGroenGas, 'hybride')[0].kosten, 100)
+  assert.equal(origineel[0].kosten, 100, 'het origineel blijft ongewijzigd')
+})
+
+test('een wijk in de hybride vergelijking telt welk deel van de woningen groen gas krijgt', () => {
+  const extra = { wijkcode: 'WK1', wijknaam: 'Wijk', weq: 10, kostenTotaal: 1000, variant: 's4b' }
+  const [wijk] = aggregeerWijken([
+    buurt('BU1', 100, 30, { ...extra, groenGas: true }),
+    buurt('BU2', 100, 10, { ...extra, groenGas: false }),
+  ])
+  assert.equal(wijk.groenGasAandeel, 0.75)
+  assert.equal(wijk.kosten, 2000 / 20)
+  const [weinigGroenGas] = aggregeerWijken([
+    buurt('BU1', 100, 10, { ...extra, groenGas: true }),
+    buurt('BU2', 100, 30, { ...extra, groenGas: false }),
+  ])
+  assert.equal(weinigGroenGas.groenGasAandeel, 0.25)
+  assert.equal(weinigGroenGas.kosten, null, 'minder dan de helft groen gas: hybride is geen route voor de wijk')
+  assert.equal(aggregeerWijken([buurt('BU1', 100, 30, extra)])[0].groenGasAandeel, undefined)
+})
+
+test('het kansenbestand bevat per buurt de kosten van elke route, en de goedkoopste klopt', () => {
+  for (const item of kansen.buurten.filter((b) => b.kosten !== null)) {
+    const eigen = item.routes[routeVan(item.variant)]
+    assert.equal(eigen?.kosten, item.kosten, `${item.code}: kosten van de eigen route wijken af`)
+    for (const route of ['all-electric', 'warmtenet', 'hybride']) {
+      if (item.routes[route]) assert.equal(routeVan(item.routes[route].variant), route, `${item.code} ${route}`)
+    }
+  }
 })
 
 test('routes groeperen de PBL-strategieën zoals een warmteplan dat doet', () => {
@@ -151,4 +207,47 @@ test('de mini-kaart op de homepage tekent elke wijk', () => {
   assert.match(svg, /^<svg /)
   assert.equal(svg.match(/<path /g).length, wijken.features.length)
   assert.ok(svg.length < 200_000, 'de mini-kaart moet klein blijven voor de homepage')
+})
+
+test('bouwjaren vallen in de juiste periode en onmogelijke jaren tellen als onbekend', () => {
+  assert.equal(bouwperiodeVanJaar(1945).key, 'voor-1946')
+  assert.equal(bouwperiodeVanJaar(1946).key, '1946-1974')
+  assert.equal(bouwperiodeVanJaar(1974).key, '1946-1974')
+  assert.equal(bouwperiodeVanJaar(1975).key, '1975-1991')
+  assert.equal(bouwperiodeVanJaar(1992).key, 'vanaf-1992')
+  assert.equal(bouwperiodeVanJaar(1005, 2026), null)
+  assert.equal(bouwperiodeVanJaar(9999, 2026), null)
+  assert.equal(bouwperiodeVanJaar(null), null)
+})
+
+test('het bouwjaarprofiel geeft aandelen en de periode met de meeste woningen', () => {
+  const [a, b] = voegBouwjarenToe(
+    [buurt('A', 100, 50, { wijkcode: 'W1', weq: 50 }), buurt('B', 200, 30, { wijkcode: 'W1', weq: 30 })],
+    { A: { perioden: [10, 30, 10, 0] }, B: { perioden: [0, 0, 5, 25] } },
+  )
+  assert.deepEqual(a.bouwjaren, { 'voor-1946': 10, '1946-1974': 30, '1975-1991': 10, 'vanaf-1992': 0 })
+  const profiel = bouwjaarProfiel(a)
+  assert.equal(profiel.meeste, '1946-1974')
+  assert.equal(profiel.aandelen['1946-1974'], 0.6)
+  assert.equal(profiel.totaal, 50)
+
+  // Een wijk telt de woningen van zijn buurten op.
+  const [wijk] = aggregeerWijken([a, b])
+  assert.deepEqual(wijk.bouwjaren, { 'voor-1946': 10, '1946-1974': 30, '1975-1991': 15, 'vanaf-1992': 25 })
+  assert.equal(bouwjaarProfiel(wijk).meeste, '1946-1974')
+
+  // Zonder BAG-gegevens is er geen profiel, en de kaart werkt gewoon verder.
+  assert.equal(bouwjaarProfiel(voegBouwjarenToe([buurt('C', 1, 1)], {})[0]), null)
+  assert.equal(bouwjaarProfiel(voegBouwjarenToe([buurt('C', 1, 1)], undefined)[0]), null)
+})
+
+test('het bouwjarenbestand dekt de buurten op de kaart', () => {
+  const bouwjaren = JSON.parse(readFileSync(new URL('../public/data/zeeland-bouwjaren.json', import.meta.url)))
+  assert.deepEqual(bouwjaren.metadata.perioden.map(({ key }) => key), BOUWPERIODEN.map(({ key }) => key))
+  const codes = kaart.features.map(({ properties }) => properties.buurtcode)
+  assert.deepEqual(Object.keys(bouwjaren.buurten).sort(), [...codes].sort())
+  const totaal = Object.values(bouwjaren.buurten).reduce((som, item) => som + item.perioden.reduce((a, b) => a + b, 0), 0)
+  const pbl = kansen.buurten.reduce((som, item) => som + item.woningen, 0)
+  // BAG en PBL tellen woningen net anders, maar ze moeten in dezelfde orde liggen.
+  assert.ok(Math.abs(totaal - pbl) / pbl < 0.15, `BAG ${totaal} tegenover PBL ${pbl} woningen`)
 })

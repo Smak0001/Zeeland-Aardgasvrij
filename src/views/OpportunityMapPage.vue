@@ -5,9 +5,12 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { filterNeighborhoods, findAreaAt, getMunicipalities } from '../lib/neighborhoods.js'
 import {
-  AANNAMES, GEWICHT_KOSTEN, GEWICHT_OMVANG, KLASSEN, MIN_WONINGEN, ROUTES, STRATEGIEEN, VARIANTEN,
-  aggregeerWijken, beoordeel, bewonersIndicatie, routeVanGebied, strategieVan,
+  AANNAMES, BOUWPERIODEN, GEWICHT_KOSTEN, GEWICHT_OMVANG, KLASSEN, MIN_GROEN_GAS_AANDEEL, MIN_WONINGEN, ROUTES, STRATEGIEEN, VARIANTEN,
+  aggregeerWijken, beoordeel, bewonersIndicatie, bouwjaarProfiel, metRoute, routeVanGebied, strategieVan, voegBouwjarenToe,
 } from '../lib/opportunities.js'
+
+// Van warm (oud, vaak slecht geïsoleerd) naar koel (nieuw); los van de kansklassekleuren.
+const PERIODE_KLEUREN = ['#7a4e2d', '#c08a4d', '#8fb9a8', '#2f6f73']
 
 const levels = {
   buurt: { file: 'zeeland-buurten-2026.geojson', code: 'buurtcode', name: 'buurtnaam', singular: 'buurt', plural: 'buurten' },
@@ -23,9 +26,13 @@ const router = useRouter()
 const mapElement = ref(null)
 const level = ref('buurt')
 const features = shallowRef({ buurt: [], wijk: [] })
-const records = shallowRef({ buurt: new Map(), wijk: new Map() })
+const basisBuurten = shallowRef([])
+// '' = elke buurt zijn eigen goedkoopste route; anders doet de kaart alsof heel Zeeland die route kiest.
+const vergelijk = ref('')
 const municipalityCode = ref('')
 const route = ref('')
+const bouwperiode = ref('')
+const hasBouwjaren = ref(false)
 const search = ref('')
 const selectedCode = ref(null)
 const showAll = ref(false)
@@ -36,20 +43,42 @@ const locating = ref(false)
 const locationMessage = ref('')
 
 const config = computed(() => levels[level.value])
+// Scores worden binnen Zeeland bepaald: buurten tegen buurten en wijken tegen wijken,
+// en binnen dezelfde route. Per route rekenen we één keer en bewaren we het resultaat.
+const recordCache = new Map()
+const records = computed(() => {
+  const key = vergelijk.value
+  if (!recordCache.has(key)) {
+    const buurten = metRoute(basisBuurten.value, key)
+    const wijken = aggregeerWijken(buurten)
+    if (key) {
+      const goedkoopst = new Map(aggregeerWijken(basisBuurten.value).map((wijk) => [wijk.code, wijk]))
+      for (const wijk of wijken) {
+        wijk.goedkoopsteKosten = goedkoopst.get(wijk.code)?.kosten ?? null
+        wijk.goedkoopsteRoute = goedkoopst.get(wijk.code)?.route ?? null
+      }
+    }
+    recordCache.set(key, { buurt: withScores(buurten), wijk: withScores(wijken) })
+  }
+  return recordCache.get(key)
+})
 const currentFeatures = computed(() => features.value[level.value])
 const municipalities = computed(() => getMunicipalities(features.value.buurt))
-const beforeRoute = computed(() => filterNeighborhoods(currentFeatures.value, municipalityCode.value, search.value, config.value.name))
-const filtered = computed(() => (route.value
-  ? beforeRoute.value.filter((feature) => routeOf(feature) === route.value)
-  : beforeRoute.value))
-const routeCounts = computed(() => {
-  const counts = new Map(Object.keys(ROUTES).map((key) => [key, 0]))
-  for (const feature of beforeRoute.value) {
-    const key = routeOf(feature)
+const searched = computed(() => filterNeighborhoods(currentFeatures.value, municipalityCode.value, search.value, config.value.name))
+const matchesRoute = (feature) => !route.value || routeOf(feature) === route.value
+const matchesPeriode = (feature) => !bouwperiode.value || periodeOf(feature) === bouwperiode.value
+const filtered = computed(() => searched.value.filter((feature) => matchesRoute(feature) && matchesPeriode(feature)))
+// Elke keuzelijst telt mee met de andere filters, zodat de aantallen kloppen met wat je krijgt.
+function countBy(features, keyOf, keys) {
+  const counts = new Map(keys.map((key) => [key, 0]))
+  for (const feature of features) {
+    const key = keyOf(feature)
     if (counts.has(key)) counts.set(key, counts.get(key) + 1)
   }
   return counts
-})
+}
+const routeCounts = computed(() => countBy(searched.value.filter(matchesPeriode), routeOf, Object.keys(ROUTES)))
+const periodeCounts = computed(() => countBy(searched.value.filter(matchesRoute), periodeOf, BOUWPERIODEN.map(({ key }) => key)))
 const ranked = computed(() => filtered.value
   .map((feature) => ({ feature, record: recordOf(feature) }))
   .filter(({ record }) => record?.kansScore != null)
@@ -63,7 +92,31 @@ const classCounts = computed(() => {
 const selectedFeature = computed(() => filtered.value.find((feature) => codeOf(feature) === selectedCode.value))
 const selected = computed(() => selectedFeature.value && recordOf(selectedFeature.value))
 const indicatie = computed(() => selected.value && bewonersIndicatie(selected.value))
-const hasFilters = computed(() => Boolean(municipalityCode.value || route.value || search.value))
+const profiel = computed(() => selected.value && bouwjaarProfiel(selected.value))
+const vergelijkLabel = computed(() => routeLabel(vergelijk.value).toLowerCase())
+// Wat de gekozen route meer (of minder) kost dan de goedkoopste route van PBL.
+const meerkostenRoute = computed(() => {
+  const gebied = selected.value
+  if (!vergelijk.value || !Number.isFinite(gebied?.kosten) || !Number.isFinite(gebied?.goedkoopsteKosten)) return null
+  // Telt maar een deel van de wijk mee, dan zijn de bedragen niet te vergelijken.
+  if (gebied.groenGasAandeel < 1) return null
+  return gebied.kosten - gebied.goedkoopsteKosten
+})
+// Hybride telt alleen mee waar PBL groen gas toewijst; vertel het als dat (deels) niet zo is.
+const groenGasMelding = computed(() => {
+  const gebied = selected.value
+  if (vergelijk.value !== 'hybride' || !gebied) return ''
+  if (gebied.groenGasAandeel !== undefined) {
+    if (gebied.groenGasAandeel >= 1) return ''
+    if (gebied.groenGasAandeel === 0) return 'PBL wijst geen enkele buurt in deze wijk groen gas toe. Hybride is hier geen optie.'
+    if (gebied.groenGasAandeel < MIN_GROEN_GAS_AANDEEL) {
+      return `PBL wijst maar ${percent(gebied.groenGasAandeel)} van de woningen in deze wijk groen gas toe. Hybride is voor de wijk als geheel geen optie.`
+    }
+    return `PBL wijst groen gas toe aan ${percent(gebied.groenGasAandeel)} van de woningen in deze wijk. De kosten gelden alleen voor die buurten.`
+  }
+  return gebied.groenGas === false ? 'PBL wijst deze buurt geen groen gas toe. Hybride is hier geen optie.' : ''
+})
+const hasFilters = computed(() => Boolean(municipalityCode.value || route.value || bouwperiode.value || search.value))
 const routeMix = computed(() => {
   const verdeling = selected.value?.routeVerdeling
   if (!verdeling || Object.keys(verdeling).length < 2) return null
@@ -92,9 +145,30 @@ function klasseOf(feature) {
   return recordOf(feature)?.klasse ?? 'onbekend'
 }
 
+// Altijd PBL's goedkoopste route, ook als de kaart één route voor heel Zeeland vergelijkt.
 function routeOf(feature) {
   const record = recordOf(feature)
-  return record ? routeVanGebied(record) : null
+  if (!record) return null
+  if (record.goedkoopsteRoute !== undefined) return record.goedkoopsteRoute
+  return routeVanGebied(record.goedkoopsteVariant !== undefined ? { variant: record.goedkoopsteVariant } : record)
+}
+
+function tooltipOf(feature) {
+  const label = document.createElement('span')
+  label.textContent = `${nameOf(feature)} · ${feature.properties.gemeentenaam} · ${klassen.get(klasseOf(feature)).label}`
+  return label
+}
+
+function periodeOf(feature) {
+  return bouwjaarProfiel(recordOf(feature))?.meeste ?? null
+}
+
+function periodeLabel(key) {
+  return BOUWPERIODEN.find((periode) => periode.key === key)?.label ?? ''
+}
+
+function percent(value) {
+  return `${Math.round(value * 100)}%`
 }
 
 function routeLabel(key) {
@@ -147,6 +221,7 @@ function showFilteredAreas() {
 function resetFilters() {
   municipalityCode.value = ''
   route.value = ''
+  bouwperiode.value = ''
   search.value = ''
   selectedCode.value = null
 }
@@ -175,6 +250,7 @@ function locateMe() {
     // anders zoomt het opnieuw tonen van alle gebieden de kaart weer uit.
     municipalityCode.value = ''
     route.value = ''
+    bouwperiode.value = ''
     search.value = ''
     await nextTick()
     selectArea(feature)
@@ -204,8 +280,10 @@ async function loadData() {
   loading.value = true
   loadError.value = false
   try {
-    const [buurtData, wijkData, kansen] = await Promise.all([
+    // De bouwjaren zijn een extraatje: ontbreekt dat bestand, dan werkt de kaart gewoon zonder dat filter.
+    const [buurtData, wijkData, kansen, bouwjaren] = await Promise.all([
       fetchJson(levels.buurt.file), fetchJson(levels.wijk.file), fetchJson('zeeland-kansen.json'),
+      fetchJson('zeeland-bouwjaren.json').catch(() => null),
     ])
     for (const data of [buurtData, wijkData]) {
       if (data.type !== 'FeatureCollection' || !Array.isArray(data.features) || !data.features.length) {
@@ -215,8 +293,10 @@ async function loadData() {
     if (!Array.isArray(kansen.buurten)) throw new Error('Ongeldig kansenbestand')
     if (request.signal.aborted) return
 
-    // Scores worden binnen Zeeland bepaald: buurten tegen buurten en wijken tegen wijken.
-    records.value = { buurt: withScores(kansen.buurten), wijk: withScores(aggregeerWijken(kansen.buurten)) }
+    const buurten = voegBouwjarenToe(kansen.buurten, bouwjaren?.buurten)
+    hasBouwjaren.value = buurten.some((buurt) => buurt.bouwjaren)
+    recordCache.clear()
+    basisBuurten.value = buurten
 
     const loaded = {}
     for (const [key, data] of [['buurt', buurtData], ['wijk', wijkData]]) {
@@ -228,9 +308,8 @@ async function loadData() {
       L.geoJSON(loaded[key], {
         style: boundaryStyle,
         onEachFeature(feature, layer) {
-          const label = document.createElement('span')
-          label.textContent = `${nameOf(feature)} · ${feature.properties.gemeentenaam} · ${klassen.get(klasseOf(feature)).label}`
-          layer.bindTooltip(label)
+          // Een functie, zodat de tooltip de klasse toont van de route die nu vergeleken wordt.
+          layer.bindTooltip(() => tooltipOf(feature))
           layer.on('click', () => selectArea(feature))
           cachedLayers[key].set(codeOf(feature), layer)
         },
@@ -272,6 +351,12 @@ watch(level, () => {
   showAll.value = false
 })
 watch(filtered, showFilteredAreas)
+watch(vergelijk, () => {
+  // Het filter 'Goedkoopste route' past niet bij één route voor heel Zeeland.
+  route.value = ''
+  showAll.value = false
+  updateSelection()
+})
 watch(selectedCode, updateSelection)
 onBeforeUnmount(() => {
   request.abort()
@@ -301,6 +386,13 @@ onBeforeUnmount(() => {
           <span>{{ item.plural[0].toUpperCase() + item.plural.slice(1) }}</span>
         </label>
       </fieldset>
+      <label for="compare-filter">
+        Vergelijk op route
+        <select id="compare-filter" v-model="vergelijk" :disabled="loading || loadError">
+          <option value="">Goedkoopste route per {{ config.singular }}</option>
+          <option v-for="(item, key) in ROUTES" :key="key" :value="key">Heel Zeeland {{ item.label.toLowerCase() }}</option>
+        </select>
+      </label>
       <label for="municipality-filter">
         Gemeente
         <select id="municipality-filter" v-model="municipalityCode" :disabled="loading || loadError">
@@ -310,12 +402,21 @@ onBeforeUnmount(() => {
           </option>
         </select>
       </label>
-      <label for="route-filter">
+      <label v-if="!vergelijk" for="route-filter">
         Goedkoopste route
         <select id="route-filter" v-model="route" :disabled="loading || loadError">
           <option value="">Alle routes</option>
           <option v-for="(item, key) in ROUTES" :key="key" :value="key">
             {{ item.label }} ({{ routeCounts.get(key) }})
+          </option>
+        </select>
+      </label>
+      <label v-if="hasBouwjaren" for="periode-filter">
+        Meeste woningen gebouwd
+        <select id="periode-filter" v-model="bouwperiode" :disabled="loading || loadError">
+          <option value="">Alle bouwjaren</option>
+          <option v-for="periode in BOUWPERIODEN" :key="periode.key" :value="periode.key">
+            {{ periode.label }} ({{ periodeCounts.get(periode.key) }})
           </option>
         </select>
       </label>
@@ -335,10 +436,18 @@ onBeforeUnmount(() => {
       <button type="button" @click="loadData">Opnieuw proberen</button>
     </div>
     <p v-else class="map-data-status" role="status">
-      {{ filtered.length }} {{ config.plural }} gevonden<template v-if="route"> waar {{ routeLabel(route).toLowerCase() }} de goedkoopste route is</template>
+      {{ filtered.length }} {{ config.plural }} gevonden<template v-if="vergelijk">, vergeleken alsof ze allemaal voor {{ vergelijkLabel }} kiezen</template><template v-if="route"> waar {{ routeLabel(route).toLowerCase() }} de goedkoopste route is</template><template v-if="bouwperiode">{{ route || vergelijk ? ' en' : ' waar' }} de meeste woningen {{ bouwperiode === 'vanaf-1992' ? 'van 1992 of later' : periodeLabel(bouwperiode).toLowerCase() }} gebouwd zijn</template>
     </p>
     <p v-if="locationMessage" class="map-data-status" role="status">{{ locationMessage }}</p>
-    <p v-if="route === 'hybride' && !loading" class="route-note">
+    <p v-if="vergelijk && !loading" class="route-note">
+      Je ziet nu wat het kost als elke {{ config.singular }} voor {{ vergelijkLabel }} kiest, ook waar PBL een andere route goedkoper vindt.
+      Zo vergelijk je {{ config.plural }} met dezelfde oplossing.
+      <template v-if="vergelijk === 'hybride'">
+        Hybride is onzeker: het werkt alleen met groen gas, en niemand weet hoeveel groen gas er straks is.
+        Daarom telt hybride alleen mee in buurten waar PBL groen gas toewijst. De andere buurten zijn grijs (onbekend).
+      </template>
+    </p>
+    <p v-else-if="route === 'hybride' && !loading" class="route-note">
       Let op: een hybride warmtepomp stookt op koude dagen bij met groen gas. PBL kiest deze route alleen als de buurt groen gas toegewezen krijgt, en groen gas is schaars.
     </p>
 
@@ -393,18 +502,29 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
+        <p v-if="groenGasMelding" class="route-note">{{ groenGasMelding }}</p>
         <p v-if="!selected || selected.kansScore == null" class="sidebar-hint">
-          Voor dit gebied is geen kansscore: er zijn geen PBL-kosten of er staan minder dan {{ MIN_WONINGEN }} woningen.
+          <template v-if="vergelijk === 'hybride' && selected?.groenGas === false">Voor dit gebied is geen kansscore bij hybride.</template>
+          <template v-else>Voor dit gebied is geen kansscore: er zijn geen PBL-kosten of er staan minder dan {{ MIN_WONINGEN }} woningen.</template>
         </p>
         <template v-else>
           <div class="advice-stats">
             <div><span>Kansscore</span><strong>{{ score(selected.kansScore) }} / 100</strong></div>
-            <div><span>Extra kosten per woning per jaar</span><strong>{{ euro.format(selected.kosten) }}</strong></div>
+            <div><span>Extra kosten per woning per jaar<template v-if="vergelijk"> bij {{ vergelijkLabel }}</template></span><strong>{{ euro.format(selected.kosten) }}</strong></div>
             <div><span>Woningen</span><strong>{{ number.format(selected.woningen) }}</strong></div>
-            <div><span>Goedkoopste route</span><strong>{{ routeLabel(routeVanGebied(selected)) }}</strong></div>
+            <div v-if="!vergelijk"><span>Goedkoopste route</span><strong>{{ routeLabel(routeVanGebied(selected)) }}</strong></div>
+            <div v-else-if="meerkostenRoute != null">
+              <span>Verschil met de goedkoopste route, {{ routeLabel(routeOf(selectedFeature)).toLowerCase() }}</span>
+              <strong>{{ meerkostenRoute > 0 ? '+' : '' }}{{ euro.format(meerkostenRoute) }}</strong>
+            </div>
           </div>
           <p class="advice-text">
-            <template v-if="level === 'wijk'">
+            <template v-if="vergelijk">
+              <strong>Als {{ level === 'wijk' ? 'deze wijk' : 'deze buurt' }} voor {{ vergelijkLabel }} kiest:</strong>
+              {{ VARIANTEN[selected.variant] ?? strategyText(selected.variant) }}<template v-if="level === 'wijk'"> (meest gekozen variant)</template>.
+              <template v-if="meerkostenRoute === 0"> Dit is ook de goedkoopste route.</template>
+            </template>
+            <template v-else-if="level === 'wijk'">
               <strong>Route:</strong> {{ routeLabel(routeVanGebied(selected)) }} is de goedkoopste route voor de meeste woningen in deze wijk.
               <template v-if="routeMix"> Verdeling over de woningen: {{ routeMix }}.</template>
               Grootste variant: {{ VARIANTEN[selected.variant] ?? selected.variant }}.
@@ -412,9 +532,24 @@ onBeforeUnmount(() => {
             <template v-else>
               <strong>Route volgens PBL:</strong> {{ VARIANTEN[selected.variant] ?? strategyText(selected.variant) }}.
             </template>
-            Kosten­score {{ score(selected.kostenScore) }} (goedkoper dan {{ score(selected.kostenScore) }}% van de Zeeuwse {{ config.plural }})
+            Kosten­score {{ score(selected.kostenScore) }} (goedkoper dan {{ score(selected.kostenScore) }}% van de Zeeuwse {{ config.plural }}<template v-if="vergelijk"> met {{ vergelijkLabel }}</template>)
             en omvangscore {{ score(selected.omvangScore) }} (meer woningen dan {{ score(selected.omvangScore) }}%).
           </p>
+
+          <div v-if="profiel" class="build-years">
+            <h3>Bouwjaar van de woningen</h3>
+            <div class="build-year-bar" role="img" :aria-label="BOUWPERIODEN.map((periode) => `${periode.label}: ${percent(profiel.aandelen[periode.key])}`).join(', ')">
+              <span v-for="(periode, index) in BOUWPERIODEN" :key="periode.key" :style="{ width: percent(profiel.aandelen[periode.key]), background: PERIODE_KLEUREN[index] }"></span>
+            </div>
+            <ul class="build-year-legend">
+              <li v-for="(periode, index) in BOUWPERIODEN" :key="periode.key">
+                <i :style="{ background: PERIODE_KLEUREN[index] }" aria-hidden="true"></i>
+                <strong>{{ periode.label }}</strong> {{ percent(profiel.aandelen[periode.key]) }}
+                <small>{{ periode.uitleg }}</small>
+              </li>
+            </ul>
+            <p class="sidebar-hint">{{ number.format(profiel.totaal) }} woningen met een bekend bouwjaar in de BAG.</p>
+          </div>
 
           <div v-if="indicatie" class="household">
             <h3>Eerste inschatting voor een gemiddelde woning</h3>
@@ -468,6 +603,15 @@ onBeforeUnmount(() => {
           Met veel woningen tegelijk kun je meer bereiken. Meer woningen geeft een hogere score.
         </li>
       </ul>
+      <p>
+        Met <strong>Vergelijk op route</strong> kies je één route voor heel Zeeland, bijvoorbeeld alleen all-electric.
+        Dan krijgt elke {{ config.singular }} de kosten van die route en vergelijken we alleen {{ config.plural }} met dezelfde oplossing.
+        Voor een warmtenet nemen we het goedkoopste warmtenet dat PBL voor de {{ config.singular }} doorrekent.
+      </p>
+      <p v-if="hasBouwjaren">
+        Met het filter <strong>Meeste woningen gebouwd</strong> zie je de {{ config.plural }} waar de meeste woningen uit één bouwperiode komen.
+        Oudere woningen zijn vaak slechter geïsoleerd. Het bouwjaar telt niet mee in de kansscore, en de kosten blijven die van de hele {{ config.singular }}.
+      </p>
       <h3>Wat betekenen de kleuren?</h3>
       <ul class="method-classes">
         <li v-for="klasse in KLASSEN" :key="klasse.key">
@@ -489,6 +633,7 @@ onBeforeUnmount(() => {
       <p class="map-source">
         Bron kosten en woningen: <a href="https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026">PBL Startanalyse aardgasvrije buurten 2026</a> (CC BY 4.0).
         Grenzen: <a href="https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1">CBS Wijk- en Buurtkaart 2026 via PDOK</a>.
+        Bouwjaren: <a href="https://api.pdok.nl/kadaster/bag/ogc/v2">Basisregistratie Adressen en Gebouwen (BAG) van het Kadaster via PDOK</a>.
       </p>
     </section>
   </section>

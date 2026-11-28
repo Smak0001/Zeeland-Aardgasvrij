@@ -10,6 +10,7 @@ De code staat in:
 | --- | --- |
 | Data ophalen en omzetten | [`scripts/update-opportunities.mjs`](../scripts/update-opportunities.mjs) (`npm run data:kansen`) |
 | Grenzen ophalen | [`scripts/update-neighborhoods.mjs`](../scripts/update-neighborhoods.mjs) (`npm run data:update`) |
+| Bouwjaren ophalen | [`scripts/update-bouwjaren.mjs`](../scripts/update-bouwjaren.mjs) (`npm run data:bouwjaren`) |
 | Berekening | [`src/lib/opportunities.js`](../src/lib/opportunities.js) |
 | Tests | [`tests/opportunities.test.js`](../tests/opportunities.test.js) (`npm test`) |
 
@@ -19,6 +20,7 @@ De code staat in:
 | --- | --- | --- | --- |
 | [PBL Startanalyse aardgasvrije buurten](https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026) | 2026 (bijgewerkt 7 oktober 2026) | kosten, strategie, woningen, energiegebruik, jaarlasten | CC BY 4.0 NL |
 | [CBS Wijk- en Buurtkaart via PDOK](https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1) | 2026 | grenzen en namen van buurten en wijken | CC BY 4.0 |
+| [BAG (Kadaster) via PDOK](https://api.pdok.nl/kadaster/bag/ogc/v2) | actueel bij ophalen | bouwjaar van de woningen | CC0 |
 
 De PBL-data komt per gemeente als ZIP van
 `https://dataportaal.pbl.nl/data/Startanalyse_aardgasvrije_buurten/2026/Gemeentedata_op_buurtniveau/<Gemeente>.zip`,
@@ -224,6 +226,38 @@ het verschil zit in temperatuur en warmtebron. In het advies per buurt staat de 
 Het routefilter verandert de scores niet. Een gebied houdt zijn kansScore ten opzichte
 van heel Zeeland; je ziet alleen minder gebieden.
 
+### Vergelijken op één route
+
+Met **Vergelijk op route** doet de kaart alsof heel Zeeland dezelfde route kiest
+("appels met appels"). Dat is iets anders dan het routefilter: het filter laat alleen de
+gebieden zien waar een route de goedkoopste is, de vergelijking geeft *elk* gebied de
+kosten van de gekozen route en rekent de kansscore daarmee opnieuw uit.
+
+Het script slaat per buurt `routes` op, met dezelfde velden als de buurt zelf (`variant`,
+`kosten`, `kostenTotaal`, `jaarlastenWoning`, `gasNa`, `elekNa`):
+
+| Route | PBL-kolom |
+| --- | --- |
+| `all-electric` | `Strategie_1` |
+| `warmtenet` | de goedkoopste van `Strategie_2` en `Strategie_3` (S3 ontbreekt in 66 buurten) |
+| `hybride` | `Strategie_4`, plus `groenGas` uit `H20_Toekenning_klimaatneutraal_gas` |
+
+Elke strategiekolom bevat al PBL's goedkoopste variant binnen die strategie. In de app
+zet `metRoute(buurten, route)` die cijfers in de plaats van de goedkoopste route en bewaart
+de oude kosten als `goedkoopsteKosten`; zo laat het advies zien hoeveel duurder de gekozen
+route is. Wijken worden daarna gewoon met `aggregeerWijken` opgeteld.
+
+Hybride blijft onzeker: PBL wijst maar 311 van de 453 buurten groen gas toe. Zonder groen
+gas lijkt hybride vaak goedkoper dan PBL's goedkoopste route, maar dat gas is er dan niet;
+PBL kiest het daar zelf ook niet. In de hybride vergelijking krijgen die buurten daarom
+geen kosten en staan ze als "onbekend" op de kaart (`metRoute` zet de kosten op `null`
+als `groenGas` `false` is). Bij een wijk tellen alleen de buurten met groen gas mee in de
+kosten; het advies meldt welk deel van de woningen groen gas krijgt (`groenGasAandeel`).
+Krijgt minder dan de helft van de woningen groen gas (`MIN_GROEN_GAS_AANDEEL`), dan krijgt
+de wijk geen kosten: anders zou een grote wijk met al zijn woningen meetellen voor de kosten
+van een klein deel. Het verschil met de goedkoopste route tonen we bij een wijk alleen als
+alle woningen groen gas krijgen.
+
 ## 6. Bewonersindicatie
 
 De bewonersindicatie is een eerste inschatting voor een *gemiddelde* woning in het gebied,
@@ -267,7 +301,42 @@ ontbreken velden; daar tonen we geen indicatie.
 **Uitkomst voor Zeeland:** het netto resultaat per jaar loopt per buurt van ongeveer
 −€4.500 tot +€765, met een midden rond −€180. Bij 11 buurten is het positief.
 
-## 7. Bekende beperkingen
+## 7. Bouwjaren (BAG)
+
+Het filter *Meeste woningen gebouwd* en de bouwjaarbalk in het advies komen uit de
+Basisregistratie Adressen en Gebouwen (BAG). Het bouwjaar telt **niet** mee in de
+kansscore of de kosten; die blijven van PBL en gelden voor de hele buurt.
+
+Hoe het script `update-bouwjaren.mjs` telt:
+
+1. Het haalt alle verblijfsobjecten in de provincie Zeeland op (`provincie_naam=Zeeland`),
+   in tegels van 0,1 graad. Een **woning** is een verblijfsobject met `woonfunctie` in het
+   gebruiksdoel (ook gemengd, zoals winkel met woning) en de status *in gebruik*,
+   *in gebruik (niet ingemeten)*, *verbouwing* of *buiten gebruik*. Ingetrokken en
+   niet-gerealiseerde objecten tellen niet mee.
+2. Het bouwjaar staat bij het **pand**. Ligt een woning in meer panden, dan nemen we het
+   oudste bouwjaar.
+3. Elke woning hoort bij de buurt waarin het adrespunt ligt (punt-in-polygoon op de
+   CBS-buurtgrenzen).
+4. Per buurt tellen we de woningen per bouwperiode. Een bouwjaar onder 1200 of verder dan
+   vijf jaar in de toekomst (de BAG gebruikt bijvoorbeeld 1005 of 9999 voor *onbekend*)
+   telt als onbekend en valt buiten de verdeling.
+
+| Periode | Waarom deze grens |
+| --- | --- |
+| Vóór 1946 | vooroorlogse bouw, vaak zonder spouwmuur |
+| 1946–1974 | naoorlogse bouw, nog zonder isolatie-eisen |
+| 1975–1991 | eerste isolatie-eisen |
+| 1992 en later | Bouwbesluit, meestal goed geïsoleerd |
+
+Een wijk telt de woningen van zijn buurten op. Het filter toont de gebieden waar de
+gekozen periode de **meeste** woningen heeft. Zo valt elk gebied in precies één periode.
+Bij een gelijke stand wint de oudste periode.
+
+Het aantal BAG-woningen wijkt iets af van PBL (`woningen`), omdat PBL met aansluitingen
+en een ander peilmoment werkt. Voor de verdeling gebruiken we alleen de BAG-telling.
+
+## 8. Bekende beperkingen
 
 - De score kijkt alleen naar maatschappelijke kosten en het aantal woningen. Draagvlak,
   netcapaciteit, uitvoerbaarheid en gemeentelijke plannen zitten er nog niet in.
@@ -278,12 +347,14 @@ ontbreken velden; daar tonen we geen indicatie.
 - De bewonersindicatie gebruikt gemiddelden van de buurt. Een individuele woning kan
   sterk afwijken.
 
-## 8. Opnieuw berekenen
+## 9. Opnieuw berekenen
 
 ```sh
 npm run data:update               # CBS-grenzen van buurten en wijken
 npm run data:kansen               # PBL-data omzetten (gebruikt lokale ZIP's als die er zijn)
 npm run data:kansen -- --vernieuw # PBL-ZIP's opnieuw downloaden
+npm run data:bouwjaren            # BAG-bouwjaren per buurt (gebruikt lokale tegels als die er zijn)
+npm run data:bouwjaren -- --vernieuw # BAG-tegels opnieuw downloaden
 npm test
 ```
 

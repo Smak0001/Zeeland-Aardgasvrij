@@ -106,6 +106,34 @@ for (const file of (await readdir(csvDirectory)).filter((name) => name.endsWith(
     const groenGasNa = number('H36_Input_KlimaatneutraalGas_w', lowest)
     buurt.gasNa = gasNa === null ? null : gasNa + (groenGasNa ?? 0)
     buurt.elekNa = number('H37_Input_elektriciteit_w', lowest)
+
+    // Dezelfde cijfers voor elke route, zodat je heel Zeeland op één route kunt vergelijken.
+    // Per strategiekolom staat PBL's goedkoopste variant binnen die strategie. Voor een
+    // warmtenet nemen we de goedkoopste van S2 (midden/hoge temperatuur) en S3 (lage temperatuur).
+    const strategie = (kolom) => {
+      const kosten = buurt.uitgesloten ? null : number('H18_Nat_meerkost_WEQ', kolom)
+      if (kosten === null) return null
+      const schilR = number('K19_Gebouw_schil_w', kolom)
+      const installatieR = number('K20_Gebouw_installatie_w', kolom)
+      const gas = number('H35_Input_aardgas_w', kolom)
+      return {
+        variant: value('V01_Strategievariant', kolom),
+        kosten,
+        kostenTotaal: number('H16_Nat_meerkost', kolom),
+        jaarlastenWoning: schilR !== null && installatieR !== null && buurt.woningen
+          ? Math.round((schilR + installatieR) / buurt.woningen) : null,
+        gasNa: gas === null ? null : gas + (number('H36_Input_KlimaatneutraalGas_w', kolom) ?? 0),
+        elekNa: number('H37_Input_elektriciteit_w', kolom),
+      }
+    }
+    const warmtenetten = [strategie('Strategie_2'), strategie('Strategie_3')].filter(Boolean)
+    const hybride = strategie('Strategie_4')
+    if (hybride) hybride.groenGas = value('H20_Toekenning_klimaatneutraal_gas', 'Strategie_4') === 'Ja'
+    buurt.routes = {
+      'all-electric': strategie('Strategie_1'),
+      warmtenet: warmtenetten.sort((a, b) => a.kosten - b.kosten)[0] ?? null,
+      hybride,
+    }
     delete buurt.indicatoren
   }
 }
@@ -136,6 +164,7 @@ const output = {
       elekVoor: 'H37 elektriciteitsinput woningen in Referentie 2030 (GJ per woning per jaar)',
       gasNa: 'H35 + H36 aardgas en groen gas woningen in de goedkoopste variant (GJ per woning per jaar)',
       elekNa: 'H37 elektriciteitsinput woningen in de goedkoopste variant (GJ per woning per jaar)',
+      routes: 'dezelfde velden (variant, kosten, kostenTotaal, jaarlastenWoning, gasNa, elekNa) als de hele buurt deze route volgt: all-electric = Strategie_1, warmtenet = goedkoopste van Strategie_2 en Strategie_3, hybride = Strategie_4 met groenGas = H20 (krijgt de buurt groen gas toegewezen). null als PBL de route hier niet doorrekent',
     },
   },
   buurten: rows,

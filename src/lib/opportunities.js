@@ -20,6 +20,50 @@ export const STRATEGIEEN = {
   S4: 'Hybride warmtepomp met groen gas',
 }
 
+// Bouwperioden volgen de isolatie-eisen: vanaf 1975 golden er voor het eerst eisen,
+// vanaf 1992 (Bouwbesluit) strengere. Voor 1946 is vooral vooroorlogse bouw.
+export const BOUWPERIODEN = [
+  { key: 'voor-1946', label: 'Vóór 1946', tot: 1946, uitleg: 'vooroorlogs, vaak zonder spouwmuur' },
+  { key: '1946-1974', label: '1946–1974', tot: 1975, uitleg: 'naoorlogse bouw, nog zonder isolatie-eisen' },
+  { key: '1975-1991', label: '1975–1991', tot: 1992, uitleg: 'eerste isolatie-eisen' },
+  { key: 'vanaf-1992', label: '1992 en later', tot: Infinity, uitleg: 'Bouwbesluit, meestal goed geïsoleerd' },
+]
+
+// De BAG gebruikt onmogelijke jaren (bijvoorbeeld 1005 of 9999) als het bouwjaar onbekend is.
+export function bouwperiodeVanJaar(jaar, ditJaar = new Date().getFullYear()) {
+  if (!Number.isInteger(jaar) || jaar < 1200 || jaar > ditJaar + 5) return null
+  return BOUWPERIODEN.find((periode) => jaar < periode.tot)
+}
+
+// Voegt de BAG-telling (arrays in de volgorde van BOUWPERIODEN) als object toe aan elke buurt.
+export function voegBouwjarenToe(buurten, bouwjaren) {
+  return buurten.map((buurt) => {
+    const telling = bouwjaren?.[buurt.code]
+    if (!telling) return { ...buurt, bouwjaren: null }
+    return {
+      ...buurt,
+      bouwjaren: Object.fromEntries(BOUWPERIODEN.map((periode, index) => [periode.key, telling.perioden[index] ?? 0])),
+    }
+  })
+}
+
+// Telt de bouwjaren van een groep buurten op (voor een wijk).
+function telBouwjaren(items) {
+  const metData = items.filter((item) => item.bouwjaren)
+  if (!metData.length) return null
+  return Object.fromEntries(BOUWPERIODEN.map(({ key }) => [key, metData.reduce((som, item) => som + item.bouwjaren[key], 0)]))
+}
+
+// Aandeel woningen per periode (0–1) en de periode met de meeste woningen.
+export function bouwjaarProfiel(gebied) {
+  const telling = gebied?.bouwjaren
+  const totaal = telling ? Object.values(telling).reduce((som, aantal) => som + aantal, 0) : 0
+  if (!totaal) return null
+  const aandelen = Object.fromEntries(BOUWPERIODEN.map(({ key }) => [key, telling[key] / totaal]))
+  const meeste = BOUWPERIODEN.reduce((beste, periode) => (telling[periode.key] > telling[beste.key] ? periode : beste)).key
+  return { totaal, aandelen, meeste }
+}
+
 // Gemeenten kiezen in hun warmteplan een route per wijk. S2 en S3 zijn voor hen
 // allebei een collectief warmtenet; het verschil zit in temperatuur en bron.
 export const ROUTES = {
@@ -74,6 +118,28 @@ export function routeVanGebied(gebied) {
   return gebied.route !== undefined ? gebied.route : routeVan(gebied.variant)
 }
 
+const ROUTE_VELDEN = ['variant', 'kosten', 'kostenTotaal', 'jaarlastenWoning', 'gasNa', 'elekNa']
+
+// Doet alsof elke buurt dezelfde route volgt ('appels met appels'): de kosten en
+// energiecijfers worden die van die route. Zonder route blijft PBL's goedkoopste route staan.
+// De goedkoopste kosten blijven bewaard, zodat het verschil zichtbaar is.
+// Hybride telt alleen waar PBL groen gas toewijst, net als in PBL's eigen keuze: zonder
+// groen gas lijkt hybride vaak het goedkoopst, maar dat gas is er dan niet.
+export function metRoute(buurten, route) {
+  if (!route) return buurten
+  return buurten.map((buurt) => {
+    const groenGas = buurt.routes?.[route]?.groenGas
+    const cijfers = groenGas === false ? null : buurt.routes?.[route]
+    return {
+      ...buurt,
+      ...Object.fromEntries(ROUTE_VELDEN.map((veld) => [veld, cijfers?.[veld] ?? null])),
+      groenGas,
+      goedkoopsteKosten: buurt.kosten,
+      goedkoopsteVariant: buurt.variant,
+    }
+  })
+}
+
 // Percentielrang tussen 0 (laagste waarde) en 1 (hoogste waarde). Gelijke waarden
 // krijgen dezelfde, gemiddelde rang zodat de volgorde in de data niet uitmaakt.
 export function percentielRangen(waarden) {
@@ -125,6 +191,17 @@ function gewogenGemiddelde(items, veld, gewicht) {
   return totaal ? bruikbaar.reduce((som, item) => som + item[veld] * item[gewicht], 0) / totaal : null
 }
 
+export const MIN_GROEN_GAS_AANDEEL = 0.5
+
+// Alleen in de hybride vergelijking: welk deel van de woningen PBL groen gas toewijst.
+// Krijgt minder dan de helft groen gas, dan is hybride geen route voor de hele wijk en
+// zou de wijk anders met al zijn woningen meetellen voor de kosten van een klein deel.
+function groenGasVanWijk(items, woningen) {
+  if (!items.some((buurt) => buurt.groenGas !== undefined)) return {}
+  const groenGasAandeel = woningen ? items.filter((buurt) => buurt.groenGas).reduce((som, buurt) => som + buurt.woningen, 0) / woningen : 0
+  return groenGasAandeel < MIN_GROEN_GAS_AANDEEL ? { groenGasAandeel, kosten: null } : { groenGasAandeel }
+}
+
 // Een wijk krijgt de kosten die ontstaan als elke buurt zijn eigen goedkoopste route
 // volgt: de totale meerkosten gedeeld door alle woningequivalenten met data.
 export function aggregeerWijken(buurten) {
@@ -169,6 +246,8 @@ export function aggregeerWijken(buurten) {
       elekVoor: gewogenGemiddelde(items, 'elekVoor', 'woningen'),
       gasNa: gewogenGemiddelde(items, 'gasNa', 'woningen'),
       elekNa: gewogenGemiddelde(items, 'elekNa', 'woningen'),
+      bouwjaren: telBouwjaren(items),
+      ...groenGasVanWijk(items, woningen),
     }
   })
 }

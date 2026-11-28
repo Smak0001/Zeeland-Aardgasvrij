@@ -44,3 +44,5 @@ __screenshots__/
 
 # Ruwe PBL-downloads; npm run data:kansen haalt ze opnieuw op
 data/startanalyse/
+# Ruwe BAG-tegels; npm run data:bouwjaren haalt ze opnieuw op
+data/bag/

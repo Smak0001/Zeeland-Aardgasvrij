@@ -1,6 +1,86 @@
-# Zeeland Aardgasvrij
+# Zeeland Aardgasvrij – Kansenkaart
 
-Een eenvoudige basis met Vue 3, JavaScript en Vite.
+Een interactieve kaart die per buurt en wijk laat zien waar Zeeuwse woningen tegen de
+laagste maatschappelijke kosten aardgasvrij kunnen worden, welke manier van verwarmen
+daar het goedkoopst is en wat dat ongeveer betekent voor een gemiddelde woning.
+
+## Over het project
+
+| | |
+| --- | --- |
+| Opdrachtgever | Provincie Zeeland |
+| Team | Solid Sprinters (SE9), HZ University of Applied Sciences |
+| Periode | 1 september 2026 – 29 januari 2027 |
+| Planning | [Projectbord en roadmap op GitHub](https://github.com/users/Smak0001/projects/9) |
+
+**Hoofdvraag (uit het Plan van Aanpak):** op welke manier kunnen de diverse databronnen
+worden gecombineerd zodat voor beleidsmedewerkers van provincie en gemeente de kansrijke
+aardgasvrije gebieden kunnen worden gevisualiseerd?
+
+## Wat de site doet
+
+- **Kansenkaart** voor alle 453 Zeeuwse buurten en 169 wijken, gekleurd per kansklasse.
+- **Wisselen tussen buurten en wijken**, filteren op gemeente, goedkoopste route
+  (warmtenet, all-electric of hybride) en bouwperiode van de meeste woningen, en zoeken op naam.
+- **Mijn locatie:** springt naar de eigen buurt; de locatie blijft in de browser.
+- **Top startkansen:** ranglijst van buurten of wijken op kansscore.
+- **Advies per gebied:** kansscore, extra kosten, aantal woningen, goedkoopste route en
+  de verdeling van de woningen over bouwperioden en een eerste inschatting voor een
+  gemiddelde woning over 10, 20 en 30 jaar.
+- **Uitleg** van de berekening in eenvoudige taal op de site, en technisch in
+  [`docs/BEREKENING.md`](docs/BEREKENING.md).
+- **Homepage** met een mini-kaart van Zeeland en kerncijfers, berekend uit dezelfde data.
+
+## Hoe bepalen we kansrijk?
+
+```
+kansscore = 0,7 × kostenscore + 0,3 × omvangscore
+```
+
+- **Kostenscore:** hoe laag de nationale meerkosten per woning(equivalent) zijn ten opzichte
+  van de andere Zeeuwse gebieden. We nemen de goedkoopste route die PBL haalbaar vindt.
+- **Omvangscore:** hoeveel woningen er staan ten opzichte van de andere gebieden.
+- **Klassen:** kansrijk (66 of hoger), mogelijk (33–66), minder kansrijk (onder 33), en
+  onbekend bij minder dan 10 woningen of zonder gegevens.
+
+De gewichten 70/30 zijn een keuze van het team en worden afgestemd met de opdrachtgever.
+Alle formules, gebruikte PBL-velden, aannames en uitkomsten staan in
+[`docs/BEREKENING.md`](docs/BEREKENING.md).
+
+## Databronnen
+
+| Bron | Gebruikt voor | Licentie |
+| --- | --- | --- |
+| [PBL Startanalyse aardgasvrije buurten 2026](https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026) | Kosten, goedkoopste route, woningen, energieverbruik, jaarlasten | CC BY 4.0 NL |
+| [CBS Wijk- en Buurtkaart 2026 via PDOK](https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1) | Grenzen en namen van buurten en wijken | CC BY 4.0 |
+| [BAG (Kadaster) via PDOK](https://api.pdok.nl/kadaster/bag/ogc/v2) | Bouwjaar van de woningen per buurt | CC0 |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Achtergrondkaart | ODbL |
+
+De energieprijzen voor de bewonersindicatie (gas €1,30 per m³, stroom €0,28 per kWh) zijn
+een aanname van het team, geen PBL-cijfer. De RES-doelen op de homepage komen uit de
+projectopdracht van de provincie (RES 2.0 Zeeland).
+
+## Scope en afwijkingen van het Plan van Aanpak
+
+- **Werkend prototype in plaats van alleen Figma.** Omdat de PBL-data per buurt direct
+  bruikbaar bleek, hebben we het prototype als website gebouwd. Zo kan de opdrachtgever
+  met echte cijfers werken in plaats van met een ontwerp.
+- **Ook een eerste bewonersindicatie.** De primaire doelgroep blijft beleidsmedewerkers,
+  maar de projectopdracht noemt ook wat aardgasvrij voor een woningeigenaar betekent.
+  De indicatie is een gemiddelde per buurt en geen advies voor een individuele woning.
+- **Buiten scope:** nieuwbouw, utiliteitsbouw, het moment waarop een buurt van het gas gaat
+  en een advies welk warmtealternatief een gemeente moet kiezen.
+
+## Bekende beperkingen
+
+- De score kijkt alleen naar kosten en aantal woningen. Netcapaciteit, draagvlak en
+  eigendomsverhoudingen zitten er nog niet in.
+- De route via groen gas (hybride) is bij de meeste buurten het goedkoopst, maar hangt af van
+  de beschikbaarheid van groen gas.
+- De bewonersindicatie rekent nog zonder subsidie, zonder vervanging van de cv-ketel en met
+  vaste energieprijzen. Bij een warmtenet valt de uitkomst nu te negatief uit.
+
+De verbeteringen hiervoor staan op het [projectbord](https://github.com/users/Smak0001/projects/9).
 
 ## Lokaal starten
 
@@ -11,91 +91,54 @@ npm install
 npm run dev
 ```
 
-Open het lokale adres dat Vite in je terminal toont. Wijzigingen in je code
-worden tijdens het ontwikkelen direct zichtbaar.
+Open het adres dat Vite in de terminal toont. Voor de achtergrondkaart is internet nodig;
+grenzen en kansgegevens staan in het project zelf.
 
-## Waar begin je?
+## Projectstructuur
 
-- `src/App.vue`: de gedeelde navigatie, pagina-indeling en footer.
-- `src/views/HomePage.vue`: de korte introductie op de homepage.
-- `src/views/OpportunityMapPage.vue`: de interactieve kaart voor aardgasvrije wijken.
-- `src/lib/neighborhoods.js`: zoeken op naam en filteren op gemeente.
-- `src/lib/opportunities.js`: de kansberekening (kansScore, klassen, wijkcijfers en bewonersindicatie).
-- `public/data/zeeland-buurten-2026.geojson` en `zeeland-wijken-2026.geojson`: echte CBS-grenzen voor Zeeland.
-- `public/data/zeeland-kansen.json`: kosten, strategie en woningen per buurt uit de PBL Startanalyse 2026.
-- `src/router.js`: de routes tussen de pagina’s; hash-routes werken ook op statische hosting.
-- `src/assets/main.css`: de algemene styling, ook voor mobiel.
-- `src/main.js`: start de Vue-app.
-- `public/`: bestanden die rechtstreeks beschikbaar moeten zijn, zoals een favicon.
+| Pad | Inhoud |
+| --- | --- |
+| `src/views/HomePage.vue` | Homepage met mini-kaart, uitleg en kerncijfers |
+| `src/views/OpportunityMapPage.vue` | De kansenkaart met filters, ranglijst en advies |
+| `src/lib/opportunities.js` | De kansberekening: scores, klassen, routes, wijkcijfers en bewonersindicatie |
+| `src/lib/neighborhoods.js` | Zoeken, filteren en de buurt bij een locatie vinden |
+| `src/App.vue`, `src/router.js`, `src/main.js` | Paginaopbouw, routes en opstart |
+| `src/assets/main.css` | Styling, ook voor mobiel |
+| `public/data/` | Grenzen (GeoJSON), kansgegevens (JSON) en de mini-kaart (SVG) |
+| `scripts/` | Scripts die de data ophalen en omzetten |
+| `tests/` | Tests voor de berekening en de data |
+| `docs/BEREKENING.md` | Technische uitleg van de berekening |
 
-Maak nieuwe componenten in `src/components/` en importeer ze in `App.vue`.
-De basis gebruikt gewone JavaScript en CSS. Voeg extra libraries toe zodra je ze nodig hebt.
+## Data verversen
 
-De kansenkaart gebruikt Leaflet en OpenStreetMap-achtergrondtegels. Voor de
-achtergrondkaart is internet nodig. Grenzen en kansgegevens zijn lokaal beschikbaar.
-Je kunt wisselen tussen buurten en wijken, filteren op gemeente en zoeken op naam.
+| Commando | Wat het doet |
+| --- | --- |
+| `npm run data:update` | Haalt de CBS-grenzen van buurten en wijken op via PDOK |
+| `npm run data:kansen` | Haalt de PBL-bestanden op (een ZIP per gemeente, in `data/startanalyse/2026/`, niet in git) en schrijft `public/data/zeeland-kansen.json`; met `-- --vernieuw` worden de ZIP's opnieuw gedownload. Heeft `unzip` nodig |
+| `npm run data:bouwjaren` | Haalt woningen en panden uit de BAG op (tegels in `data/bag/`, niet in git), telt per buurt de woningen per bouwperiode en schrijft `public/data/zeeland-bouwjaren.json`; met `-- --vernieuw` opnieuw downloaden. Gebruikt de buurtgrenzen, dus draai eerst `data:update` |
+| `npm run data:preview` | Tekent de mini-kaart voor de homepage opnieuw (`public/data/zeeland-kansen-preview.svg`) |
 
-## Grenzen
+Voer ze in deze volgorde uit. Een gewone build en de GitHub-controles gebruiken de
+opgeslagen bestanden en hebben geen internet nodig.
 
-De kaart gebruikt de [CBS Wijk- en Buurtkaart 2026 via PDOK](https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1).
-De snapshots bevatten de buurten en wijken van de dertien Zeeuwse gemeenten, zonder watergebieden.
-Alleen grenzen, namen en gebiedscodes worden opgeslagen; coördinaten worden afgerond
-op zes decimalen.
-
-Ververs de snapshot met `npm run data:update` (internet nodig). De bron,
-het indelingsjaar en het ophaalmoment staan in de metadata van het GeoJSON-bestand.
-Een gewone build en de GitHub-controle gebruiken het opgeslagen bestand.
-
-## Kansen (PBL Startanalyse 2026)
-
-`npm run data:kansen` haalt de buurtbestanden van de
-[PBL Startanalyse aardgasvrije buurten 2026](https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026)
-op (een ZIP per gemeente, in `data/startanalyse/2026/`, niet in git) en schrijft
-`public/data/zeeland-kansen.json`. Met `--vernieuw` worden de ZIP's opnieuw gedownload
-(`npm run data:kansen -- --vernieuw`). Het script heeft `unzip` nodig.
-
-Maak daarna de mini-kaart voor de homepage opnieuw met `npm run data:preview`. Die tekent
-de wijken, gekleurd per kansklasse, in `public/data/zeeland-kansen-preview.svg` (ongeveer 100 kB).
-
-Hoe de kansscore, de klassen, de wijkcijfers en de bewonersindicatie precies worden
-berekend, met welke PBL-velden en welke aannames, staat in
-[`docs/BEREKENING.md`](docs/BEREKENING.md). Op de kaartpagina staat een eenvoudige
-uitleg voor inwoners.
-
-## Tests
+## Tests en controles
 
 ```sh
 npm test
-```
-
-## Productiebuild
-
-```sh
 npm run build
 npm run preview
 ```
 
-De build komt in `dist/`. Met `preview` bekijk je die build lokaal.
+De workflow `.github/workflows/ci.yml` draait bij iedere push en pull request, en is ook
+handmatig te starten via **Actions → Applicatie controleren**. Hij:
 
-## Automatische controles op GitHub :)
+- draait de tests (berekening, zoeken en filteren, en of elke buurt op de kaart kansgegevens heeft);
+- maakt de productiebuild en controleert of alle databestanden in `dist/data/` staan;
+- controleert of de ontwikkelserver start.
 
-De workflow `.github/workflows/ci.yml` draait bij iedere push en pull request.
-Je kunt hem ook handmatig starten via het tabblad **Actions** op GitHub.
-Hij heeft twee onderdelen die tegelijk draaien:
+## Gebruikte techniek
 
-- **Tests draaien en productiebuild maken:** voert `npm test` uit (de kansberekening,
-  zoeken en filteren, en of elke buurt op de kaart kansgegevens heeft), maakt de build
-  met `npm run build` en controleert of de grenzen en `zeeland-kansen.json` in `dist/data/` staan.
-- **Devserver starten:** voert `npm install` uit, start `npm run dev` en controleert of de
-  devserver binnen 30 seconden via HTTP bereikbaar is.
-
-Faalt een van beide, dan wordt de push of pull request rood gemarkeerd.
-
-Na het committen en pushen van deze bestanden verschijnen de resultaten onder
-**Actions → Applicatie controleren**.
-
-## Editor
-
-Voor VS Code staat de extensie **Vue - Official** bij de aanbevolen extensies.
-
-Documentatie: [Vue](https://vuejs.org/guide/) en [Vite](https://vite.dev/guide/).
+[Vue 3](https://vuejs.org/guide/), [Vite](https://vite.dev/guide/), [Leaflet](https://leafletjs.com/)
+en de lettertypen Open Sans en Roboto Slab, die met de site worden meegeleverd zodat er geen
+verbinding met Google Fonts nodig is. Voor VS Code staat de extensie **Vue - Official** bij de
+aanbevolen extensies.
