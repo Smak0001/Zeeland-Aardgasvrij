@@ -159,3 +159,5 @@ handmatig te starten via **Actions → Applicatie controleren**. Hij:
 en de lettertypen Open Sans en Roboto Slab, die met de site worden meegeleverd zodat er geen
 verbinding met Google Fonts nodig is. Voor VS Code staat de extensie **Vue - Official** bij de
 aanbevolen extensies.
+
+Test
