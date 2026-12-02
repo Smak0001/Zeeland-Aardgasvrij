@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   BOUWPERIODEN, aggregeerWijken, beoordeel, bewonersIndicatie, bouwjaarProfiel, bouwperiodeVanJaar, klasseVan, metRoute,
   percentielRangen, routeVan, routeVanGebied, strategieVan, voegBouwjarenToe, zeelandCijfers,
-} from '../src/lib/opportunities.js'
+} from '../src/domain/opportunities.js'
 
 const kansen = JSON.parse(readFileSync(new URL('../public/data/zeeland-kansen.json', import.meta.url)))
 const kaart = JSON.parse(readFileSync(new URL('../public/data/zeeland-buurten-2026.geojson', import.meta.url)))

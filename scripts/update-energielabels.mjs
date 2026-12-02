@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { leesBagWoningen } from './lib/bag.mjs'
-import { LABELS, labelVan } from '../src/lib/energielabels.js'
+import { LABELS, labelVan } from '../src/domain/energielabels.js'
 
 // Energielabels van de Zeeuwse woningen uit EP-Online (RVO).
 // EP-Online publiceert elke maand een totaalbestand met alle geregistreerde labels van

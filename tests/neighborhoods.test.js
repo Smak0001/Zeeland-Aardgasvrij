@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { filterNeighborhoods, findAreaAt, getMunicipalities } from '../src/lib/neighborhoods.js'
+import { filterNeighborhoods, findAreaAt, getMunicipalities } from '../src/domain/neighborhoods.js'
 
 const collection = JSON.parse(readFileSync(new URL('../public/data/zeeland-buurten-2026.geojson', import.meta.url)))
 const features = collection.features

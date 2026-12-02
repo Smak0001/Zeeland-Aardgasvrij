@@ -40,10 +40,11 @@ export function telLabels(items) {
   return Object.fromEntries(LABELS.map((label) => [label, metData.reduce((som, item) => som + (item.labels[label] ?? 0), 0)]))
 }
 
-// Zet de compacte telling uit het databestand (array in de volgorde van LABELS) om naar een object.
+// De databestanden bewaren een telling compact als array in de volgorde van LABELS.
+export function labelsUitArray(telling) {
+  return telling ? Object.fromEntries(LABELS.map((label, index) => [label, telling[index] ?? 0])) : null
+}
+
 export function voegLabelsToe(buurten, perBuurt) {
-  return buurten.map((buurt) => {
-    const telling = perBuurt?.[buurt.code]
-    return { ...buurt, labels: telling ? Object.fromEntries(LABELS.map((label, index) => [label, telling[index] ?? 0])) : null }
-  })
+  return buurten.map((buurt) => ({ ...buurt, labels: labelsUitArray(perBuurt?.[buurt.code]) }))
 }

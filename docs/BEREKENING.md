@@ -11,8 +11,8 @@ De code staat in:
 | Data ophalen en omzetten | [`scripts/update-opportunities.mjs`](../scripts/update-opportunities.mjs) (`npm run data:kansen`) |
 | Grenzen ophalen | [`scripts/update-neighborhoods.mjs`](../scripts/update-neighborhoods.mjs) (`npm run data:update`) |
 | Bouwjaren ophalen | [`scripts/update-bouwjaren.mjs`](../scripts/update-bouwjaren.mjs) (`npm run data:bouwjaren`) |
-| Berekening | [`src/lib/opportunities.js`](../src/lib/opportunities.js) |
-| Woningclusters | [`scripts/update-clusters.mjs`](../scripts/update-clusters.mjs) (`npm run data:clusters`) en [`src/lib/clusters.js`](../src/lib/clusters.js) |
+| Berekening | [`src/domain/opportunities.js`](../src/domain/opportunities.js) |
+| Woningclusters | [`scripts/update-clusters.mjs`](../scripts/update-clusters.mjs) (`npm run data:clusters`) en [`src/domain/clusters.js`](../src/domain/clusters.js) |
 | Tests | [`tests/opportunities.test.js`](../tests/opportunities.test.js) en [`tests/clusters.test.js`](../tests/clusters.test.js) (`npm test`) |
 
 ## 1. Bronnen
@@ -345,7 +345,7 @@ met de provincie: in een Hulster wijk staan jaren-70-woningen naast woningen van
 en die vragen elk een eigen aanpak en hebben andere kosten. Woningclusters laten groepen
 woningen zien die bij elkaar horen, los van de buurtgrenzen.
 
-De code staat in [`src/lib/clusters.js`](../src/lib/clusters.js), het script in
+De code staat in [`src/domain/clusters.js`](../src/domain/clusters.js), het script in
 [`scripts/update-clusters.mjs`](../scripts/update-clusters.mjs) (`npm run data:clusters`).
 Het gebruikt dezelfde BAG-tegels als de bouwjaren (`data/bag/`).
 
@@ -395,7 +395,7 @@ De energielabels komen uit het maandelijkse totaalbestand van
   Labels met `Status` `Vergunningsaanvraag…` vallen af (die woning bestaat nog niet). Labels
   van voor 2021 (oude methode) hebben een leeg statusveld en tellen wel mee. Heeft een woning
   meer labels, dan telt het laatst geregistreerde.
-- `A+` t/m `A+++++` tellen als `A` (`labelVan` in [`src/lib/energielabels.js`](../src/lib/energielabels.js)).
+- `A+` t/m `A+++++` tellen als `A` (`labelVan` in [`src/domain/energielabels.js`](../src/domain/energielabels.js)).
 - Uitvoer: `public/data/zeeland-energielabels.json` (per buurt het aantal woningen per label),
   `public/data/energielabels/<gemeentecode>.json` (per woning de energieklasse zoals
   geregistreerd en het registratiejaar, voor de pagina Mijn woning; de eerste vier cijfers
@@ -424,8 +424,8 @@ Volgorde bij verversen: `data:bouwjaren` (BAG-tegels met BAG-nummers), dan
 
 ## 9. Mijn woning
 
-De pagina **Mijn woning** (`src/views/WoningPage.vue`, logica in
-[`src/lib/woning.js`](../src/lib/woning.js)) zoekt alles op over één adres. De site heeft geen
+De pagina **Mijn woning** (`src/ui/views/WoningPage.vue`, ophalen in `src/application/useWoning.js` en `src/infrastructure/pdok.js`, logica in
+[`src/domain/woning.js`](../src/domain/woning.js)) zoekt alles op over één adres. De site heeft geen
 server, dus de browser vraagt de gegevens zelf op:
 
 | Gegeven | Bron | Hoe |
@@ -451,8 +451,8 @@ server, dus de browser vraagt de gegevens zelf op:
 
 ### Rekenhulp
 
-Onder de woninggegevens staat een rekenhulp (`src/components/Rekenhulp.vue`, logica in
-[`src/lib/rekenhulp.js`](../src/lib/rekenhulp.js)). Die beantwoordt de vraag van de
+Onder de woninggegevens staat een rekenhulp (`src/ui/components/Rekenhulp.vue`, logica in
+[`src/domain/rekenhulp.js`](../src/domain/rekenhulp.js)). Die beantwoordt de vraag van de
 provincie: isolatie of een warmtepomp betaal je één keer, of met een lening van 10 tot 20
 jaar. Na de looptijd stopt de lening en houd je alleen de lagere energierekening over. De
 bewonersindicatie op de kansenkaart rekent nog met een vaste jaarlast.

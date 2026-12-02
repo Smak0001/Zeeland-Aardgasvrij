@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs'
 import { leesBagWoningen } from './lib/bag.mjs'
 import {
   CLUSTER_INSTELLINGEN, beschrijfCluster, groeiClusters, maakVakjes, overBuurtgrenzen,
-} from '../src/lib/clusters.js'
-import { LABELS } from '../src/lib/energielabels.js'
+} from '../src/domain/clusters.js'
+import { LABELS } from '../src/domain/energielabels.js'
 
 // Woningclusters over de buurtgrenzen heen, uit de BAG-tegels die
-// `npm run data:bouwjaren` in data/bag/ bewaart. Uitleg van de werkwijze: src/lib/clusters.js.
+// `npm run data:bouwjaren` in data/bag/ bewaart. Uitleg van de werkwijze: src/domain/clusters.js.
 // Staan de energielabels per woning er (`npm run data:energielabels`), dan tellen we die per cluster.
 const { woningen, buurten, panden } = await leesBagWoningen({ appartementVanaf: CLUSTER_INSTELLINGEN.appartementVanaf })
 console.log(`${woningen.length} woningen, ${panden} panden`)

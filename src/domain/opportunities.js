@@ -13,6 +13,7 @@ export const KLASSEN = [
   { key: 'minder-kansrijk', label: 'Minder kansrijk', color: '#d94801', uitleg: 'Kansscore lager dan 33.' },
   { key: 'onbekend', label: 'Onbekend', color: '#bdbdbd', uitleg: 'Te weinig woningen (minder dan 10) of geen gegevens.' },
 ]
+export const KLASSE_PER_KEY = new Map(KLASSEN.map((klasse) => [klasse.key, klasse]))
 
 export const STRATEGIEEN = {
   S1: 'Elektrische warmtepomp per woning (all-electric)',
@@ -119,6 +120,21 @@ export function routeVanGebied(gebied) {
   return gebied.route !== undefined ? gebied.route : routeVan(gebied.variant)
 }
 
+// Altijd PBL's goedkoopste route, ook als met `metRoute` één route voor heel Zeeland wordt vergeleken.
+export function goedkoopsteRouteVan(gebied) {
+  if (!gebied) return null
+  if (gebied.goedkoopsteRoute !== undefined) return gebied.goedkoopsteRoute
+  return routeVanGebied(gebied.goedkoopsteVariant !== undefined ? { variant: gebied.goedkoopsteVariant } : gebied)
+}
+
+// Wat de vergeleken route meer (of minder) kost dan de goedkoopste route van PBL.
+// Telt maar een deel van de wijk mee (groen gas), dan zijn de bedragen niet te vergelijken.
+export function meerkostenTovGoedkoopste(gebied) {
+  if (!Number.isFinite(gebied?.kosten) || !Number.isFinite(gebied?.goedkoopsteKosten)) return null
+  if (gebied.groenGasAandeel < 1) return null
+  return gebied.kosten - gebied.goedkoopsteKosten
+}
+
 const ROUTE_VELDEN = ['variant', 'kosten', 'kostenTotaal', 'jaarlastenWoning', 'gasNa', 'elekNa']
 
 // Doet alsof elke buurt dezelfde route volgt ('appels met appels'): de kosten en
@@ -184,6 +200,12 @@ export function beoordeel(gebieden) {
     const kansScore = GEWICHT_KOSTEN * kostenScore + GEWICHT_OMVANG * omvangScore
     return [gebied.code, { kostenScore, omvangScore, kansScore, klasse: klasseVan({ kosten: gebied.kosten, kansScore }) }]
   }))
+}
+
+// Map van code naar gebied met scores en klasse erbij.
+export function metScores(gebieden) {
+  const scores = beoordeel(gebieden)
+  return new Map(gebieden.map((gebied) => [gebied.code, { ...gebied, ...scores.get(gebied.code) }]))
 }
 
 function gewogenGemiddelde(items, veld, gewicht) {
@@ -252,6 +274,22 @@ export function aggregeerWijken(buurten) {
       ...groenGasVanWijk(items, woningen),
     }
   })
+}
+
+// Buurten en wijken met scores, zoals de kansenkaart ze toont. Zonder route volgt elke
+// buurt zijn eigen goedkoopste route; met route doet alles alsof heel Zeeland die kiest.
+// Scores worden binnen dezelfde set bepaald: buurten tegen buurten, wijken tegen wijken.
+export function kansenPerNiveau(buurten, route = '') {
+  const metGekozenRoute = metRoute(buurten, route)
+  const wijken = aggregeerWijken(metGekozenRoute)
+  if (route) {
+    const goedkoopst = new Map(aggregeerWijken(buurten).map((wijk) => [wijk.code, wijk]))
+    for (const wijk of wijken) {
+      wijk.goedkoopsteKosten = goedkoopst.get(wijk.code)?.kosten ?? null
+      wijk.goedkoopsteRoute = goedkoopst.get(wijk.code)?.route ?? null
+    }
+  }
+  return { buurt: metScores(metGekozenRoute), wijk: metScores(wijken) }
 }
 
 // Kerncijfers voor heel Zeeland, op buurtniveau, voor de homepage.

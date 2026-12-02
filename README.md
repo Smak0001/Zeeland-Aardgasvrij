@@ -107,16 +107,40 @@ grenzen en kansgegevens staan in het project zelf.
 
 ## Projectstructuur
 
+De code volgt clean architecture: vier lagen, en afhankelijkheden wijzen alleen naar binnen.
+`tests/architectuur.test.js` controleert dat.
+
+```
+ui  ──►  application  ──►  domain
+              │               ▲
+              └──►  infrastructure
+```
+
+| Laag | Mag importeren uit | Inhoud |
+| --- | --- | --- |
+| `src/domain/` | alleen `domain` | Pure rekenlogica zonder Vue, Leaflet of netwerk. Werkt ook in Node (scripts en tests). |
+| `src/infrastructure/` | alleen `infrastructure` | De buitenwereld: sitedata ophalen, PDOK en BAG, geolocatie en Leaflet. |
+| `src/application/` | `domain`, `infrastructure` | Composables met de toestand en use-cases van een pagina. Geen DOM of Leaflet; bronnen zijn te vervangen via parameters. |
+| `src/ui/` | alles | Vue-pagina's, componenten, opmaak en de kaartlagen. |
+
 | Pad | Inhoud |
 | --- | --- |
-| `src/views/HomePage.vue` | Homepage met mini-kaart, uitleg en kerncijfers |
-| `src/views/OpportunityMapPage.vue` | De kansenkaart met filters, ranglijst en advies |
-| `src/views/WoningPage.vue` | Mijn woning: alles over één adres |
-| `src/components/Rekenhulp.vue`, `src/lib/rekenhulp.js` | Rekenhulp: besparing per maatregel en zelf betalen of lenen |
-| `src/lib/woning.js` | Adres zoeken (PDOK Locatieserver), BAG-gegevens omzetten, cluster bij een punt, aanpak per woning |
-| `src/lib/opportunities.js` | De kansberekening: scores, klassen, routes, wijkcijfers en bewonersindicatie |
-| `src/lib/neighborhoods.js` | Zoeken, filteren en de buurt bij een locatie vinden |
-| `src/lib/clusters.js` | Woningclusters maken uit BAG-woningen: raster, groeien, randen en aanpak |
+| `src/domain/opportunities.js` | De kansberekening: scores, klassen, routes, wijkcijfers en bewonersindicatie |
+| `src/domain/neighborhoods.js` | Niveaus (buurt/wijk), zoeken, filteren en het gebied bij een locatie |
+| `src/domain/clusters.js` | Woningclusters maken uit BAG-woningen: raster, groeien, randen en aanpak |
+| `src/domain/energielabels.js` | Energielabels tellen en groeperen |
+| `src/domain/woning.js`, `src/domain/rekenhulp.js` | Aanpak per woning; besparing per maatregel en zelf betalen of lenen |
+| `src/domain/geometrie.js` | Punt-in-polygoon, gedeeld door buurten en clusters |
+| `src/infrastructure/siteData.js` | De bestanden in `public/data` ophalen (gecachet) en controleren |
+| `src/infrastructure/pdok.js` | Adres zoeken (PDOK Locatieserver) en BAG-gegevens ophalen en omzetten |
+| `src/infrastructure/kaart.js`, `geolocatie.js`, `http.js` | Leaflet-basiskaart, locatie van de bezoeker, JSON ophalen |
+| `src/application/useKansenkaart.js`, `useWoningclusters.js` | Toestand van de kansenkaart: filters, ranglijst, selectie, clusters, locatie |
+| `src/application/useWoning.js`, `useAdresZoeken.js` | Mijn woning: adres zoeken en alles over één adres ophalen |
+| `src/application/kansenData.js` | Sitedata ophalen en samenvoegen met de rekenlogica |
+| `src/ui/views/` | De pagina's: homepage, kansenkaart en Mijn woning |
+| `src/ui/components/` | Onderdelen van de pagina's, zoals filters, ranglijst, details en de rekenhulp |
+| `src/ui/kaart/useKansenkaartLagen.js` | De Leaflet-lagen die de toestand van de kansenkaart volgen |
+| `src/ui/format.js`, `src/ui/kleuren.js` | Getallen en bedragen weergeven; kleuren die alleen voor de weergave zijn |
 | `src/App.vue`, `src/router.js`, `src/main.js` | Paginaopbouw, routes en opstart |
 | `src/assets/main.css` | Styling, ook voor mobiel |
 | `public/data/` | Grenzen (GeoJSON), kansgegevens (JSON) en de mini-kaart (SVG) |

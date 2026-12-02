@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
-import { KLASSEN, ROUTES, zeelandCijfers } from '../lib/opportunities.js'
+import { computed, onMounted, shallowRef } from 'vue'
+import { KLASSEN, ROUTES } from '../../domain/opportunities.js'
+import { laadZeelandCijfers } from '../../application/kansenData.js'
+import { PREVIEW_KAART as previewMap } from '../../infrastructure/siteData.js'
+import { number, percent } from '../format.js'
+import { ROUTE_KLEUREN } from '../kleuren.js'
 
-const number = new Intl.NumberFormat('nl-NL')
 const cijfers = shallowRef(null)
-const request = new AbortController()
-const previewMap = `${import.meta.env.BASE_URL}data/zeeland-kansen-preview.svg`
 const legend = KLASSEN.filter(({ key }) => key !== 'zeer-kansrijk')
 
 const steps = [
@@ -14,33 +15,21 @@ const steps = [
   { title: 'Zie wat het betekent', text: 'Een eerste inschatting van de energierekening en kosten voor een gemiddelde woning.' },
 ]
 
-// Volgorde en kleuren van de routebalk; los van de klassekleuren op de kaart.
-const routeColors = { hybride: '#7fbfbd', warmtenet: '#006984', 'all-electric': '#233d5a' }
 const routeShares = computed(() => {
   if (!cijfers.value) return []
   const total = Object.values(cijfers.value.woningenPerRoute).reduce((som, aantal) => som + aantal, 0)
   return Object.entries(cijfers.value.woningenPerRoute)
-    .map(([key, woningen]) => ({ key, label: ROUTES[key].label, woningen, share: woningen / total, color: routeColors[key] }))
+    .map(([key, woningen]) => ({ key, label: ROUTES[key].label, woningen, share: woningen / total, color: ROUTE_KLEUREN[key] }))
     .sort((a, b) => b.share - a.share)
 })
 
 onMounted(async () => {
   try {
-    const response = await fetch(`${import.meta.env.BASE_URL}data/zeeland-kansen.json`, {
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
-    })
-    if (!response.ok) return
-    const data = await response.json()
-    if (Array.isArray(data.buurten)) cijfers.value = zeelandCijfers(data.buurten)
+    cijfers.value = await laadZeelandCijfers()
   } catch {
     // Zonder cijfers blijft de rest van de homepage gewoon bruikbaar.
   }
 })
-onBeforeUnmount(() => request.abort())
-
-function percent(share) {
-  return `${Math.round(share * 100)}%`
-}
 </script>
 
 <template>

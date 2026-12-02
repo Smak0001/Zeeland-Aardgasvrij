@@ -7,6 +7,8 @@
 // mediane bouwjaar en het type, en laten vanuit de vakjes met de meeste woningen een
 // cluster groeien over aangrenzende vakjes die erop lijken.
 // Alles in dit bestand is pure rekenlogica, zodat het los te testen is.
+import { labelProfiel, labelsUitArray } from './energielabels.js'
+import { bouwperiodeVanJaar } from './opportunities.js'
 
 export const CLUSTER_INSTELLINGEN = {
   vakje: 100, // meter
@@ -205,4 +207,14 @@ export function aanpakVoorCluster(cluster) {
 export function clusterTitel(cluster) {
   const periode = cluster.jaarVan === cluster.jaarTot ? `${cluster.jaarVan}` : `${cluster.jaarVan}–${cluster.jaarTot}`
   return `${WONINGTYPES[cluster.type]} · ${periode}`
+}
+
+// De bouwperiode (key uit BOUWPERIODEN) van het mediane bouwjaar.
+export function periodeVanCluster(cluster) {
+  return bouwperiodeVanJaar(Math.round(cluster.mediaan))?.key ?? null
+}
+
+// Het labelprofiel van een cluster uit het databestand, of null zonder labels.
+export function labelProfielVanCluster(cluster) {
+  return cluster.labels ? labelProfiel(labelsUitArray(cluster.labels), cluster.woningen) : null
 }

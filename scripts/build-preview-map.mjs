@@ -1,5 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises'
-import { KLASSEN, aggregeerWijken, beoordeel } from '../src/lib/opportunities.js'
+import { KLASSEN, aggregeerWijken, beoordeel } from '../src/domain/opportunities.js'
 
 // Maakt een kleine, statische kaart van de Zeeuwse wijken voor de homepage, gekleurd
 // per kansklasse. De homepage hoeft zo niet de grote kaartbestanden te laden.

@@ -1,170 +1,39 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, nextTick } from 'vue'
+// Mijn woning: een adres zoeken en alles tonen wat we over de woning en de buurt weten.
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import {
-  BOUWPERIODEN, KLASSEN, ROUTES, VARIANTEN, beoordeel, bewonersIndicatie, bouwperiodeVanJaar, routeVanGebied,
-} from '../lib/opportunities.js'
-import { LABEL_KLEUREN, labelVan } from '../lib/energielabels.js'
-import { clusterTitel } from '../lib/clusters.js'
+import { BOUWPERIODEN, KLASSE_PER_KEY, VARIANTEN } from '../../domain/opportunities.js'
+import { LABEL_KLEUREN } from '../../domain/energielabels.js'
+import { clusterTitel } from '../../domain/clusters.js'
+import { useWoning } from '../../application/useWoning.js'
+import { useAdresZoeken } from '../../application/useAdresZoeken.js'
+import { L, maakKaart, naarLatLng, puntMarker } from '../../infrastructure/kaart.js'
+import { euro, number } from '../format.js'
+import { tekstOpLabel } from '../kleuren.js'
 import Rekenhulp from '../components/Rekenhulp.vue'
-import {
-  aanpakVoorWoning, adresUit, clusterVanPunt, isAppartement, lookupUrl, suggestUrl, suggestiesUit, verblijfsobjectUrl,
-} from '../lib/woning.js'
-
-const klassen = new Map(KLASSEN.map((klasse) => [klasse.key, klasse]))
-const euro = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
-const number = new Intl.NumberFormat('nl-NL')
 
 const currentRoute = useRoute()
 const router = useRouter()
-const zoekterm = ref('')
-const suggesties = ref([])
-const actief = ref(-1)
-const zoeken = ref(false)
-const laden = ref(false)
-const fout = ref('')
-const adres = ref(null)
-const gebouw = ref(null)
-const label = ref(undefined) // undefined = nog niet bekend, null = geen label
-const buurt = ref(null)
-const cluster = ref(null)
 const mapElement = ref(null)
 
-// De databestanden van de site halen we één keer op en bewaren we.
-const cache = new Map()
-let request = new AbortController()
+const woning = useWoning()
+const { adres, gebouw, label, buurt, cluster, laden, fout } = woning
+const { periode, appartement, labelLetter, rekenWoning, aanpak, indicatie, buurtRoute, geenWoning } = woning
+const { zoekterm, suggesties, actief, zoeken, kies, onKey } = useAdresZoeken({
+  huidigAdres: () => adres.value?.weergavenaam,
+  // Het adres in de URL, zodat je de pagina kunt delen of terug kunt gaan.
+  onKies: (suggestie) => router.replace({ query: { adres: suggestie.id } }),
+})
+
 let map
 let kaartLagen
 
-async function fetchJson(url, signal) {
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) })
-  if (!response.ok) throw new Error(`${url}: ${response.status}`)
-  return response.json()
-}
-
-function siteData(file) {
-  if (!cache.has(file)) {
-    cache.set(file, fetchJson(`${import.meta.env.BASE_URL}data/${file}`, new AbortController().signal)
-      .catch((error) => { cache.delete(file); throw error }))
-  }
-  return cache.get(file)
-}
-
-// Kansen per buurt, met dezelfde scores als op de kansenkaart.
-async function buurtRecords() {
-  if (!cache.has('records')) {
-    cache.set('records', siteData('zeeland-kansen.json').then(({ buurten }) => {
-      const scores = beoordeel(buurten)
-      return new Map(buurten.map((item) => [item.code, { ...item, ...scores.get(item.code) }]))
-    }))
-  }
-  return cache.get('records')
-}
-
-// Suggesties terwijl je typt, met een korte pauze zodat we niet bij elke letter zoeken.
-let suggestTimer
-watch(zoekterm, (waarde) => {
-  clearTimeout(suggestTimer)
-  actief.value = -1
-  if (waarde.trim().length < 3 || waarde === adres.value?.weergavenaam) {
-    suggesties.value = []
-    return
-  }
-  suggestTimer = setTimeout(async () => {
-    zoeken.value = true
-    try {
-      const antwoord = await fetchJson(suggestUrl(waarde), request.signal)
-      if (waarde === zoekterm.value) suggesties.value = suggestiesUit(antwoord)
-    } catch {
-      suggesties.value = []
-    } finally {
-      zoeken.value = false
-    }
-  }, 250)
-})
-
-function onKey(event) {
-  if (!suggesties.value.length) return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    actief.value = (actief.value + 1) % suggesties.value.length
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    actief.value = (actief.value - 1 + suggesties.value.length) % suggesties.value.length
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    kies(suggesties.value[Math.max(actief.value, 0)])
-  } else if (event.key === 'Escape') {
-    suggesties.value = []
-  }
-}
-
-function kies(suggestie) {
-  suggesties.value = []
-  zoekterm.value = suggestie.weergavenaam
-  // Het adres in de URL, zodat je de pagina kunt delen of terug kunt gaan.
-  router.replace({ query: { adres: suggestie.id } })
-}
-
 async function laadWoning(id) {
-  request.abort()
-  request = new AbortController()
-  const { signal } = request
-  laden.value = true
-  fout.value = ''
-  gebouw.value = null
-  label.value = undefined
-  buurt.value = null
-  cluster.value = null
-  try {
-    const gevonden = adresUit(await fetchJson(lookupUrl(id), signal))
-    if (!gevonden) throw new Error('Adres niet gevonden')
-    adres.value = gevonden
-    zoekterm.value = gevonden.weergavenaam
-
-    // Gebouwgegevens, label, buurt en cluster tegelijk ophalen; elk deel mag los mislukken.
-    const [bag, labels, records, clusters] = await Promise.allSettled([
-      haalGebouw(gevonden.verblijfsobject, signal),
-      siteData(`energielabels/${gevonden.gemeentecode}.json`),
-      buurtRecords(),
-      siteData('zeeland-clusters.json'),
-    ])
-    if (signal.aborted) return
-    gebouw.value = bag.status === 'fulfilled' ? bag.value : null
-    label.value = labels.status === 'fulfilled' ? (labels.value[gevonden.verblijfsobject] ?? null) : undefined
-    buurt.value = records.status === 'fulfilled' ? (records.value.get(gevonden.buurtcode) ?? null) : null
-    cluster.value = clusters.status === 'fulfilled' ? clusterVanPunt(gevonden.positie, clusters.value.clusters) : null
-    // De kaart staat pas in de pagina als het laden klaar is.
-    laden.value = false
-    await nextTick()
-    tekenKaart()
-  } catch (error) {
-    if (!signal.aborted) {
-      adres.value = null
-      fout.value = error.message === 'Adres niet gevonden'
-        ? 'Dit adres hebben we niet gevonden. Kies een adres uit de lijst.'
-        : 'Het opzoeken lukte niet. Controleer je internetverbinding en probeer het opnieuw.'
-    }
-  } finally {
-    if (!signal.aborted) laden.value = false
-  }
-}
-
-async function haalGebouw(identificatie, signal) {
-  const verblijfsobject = (await fetchJson(verblijfsobjectUrl(identificatie), signal)).features?.[0]
-  if (!verblijfsobject) return null
-  const pandUrl = verblijfsobject.properties['pand.href']?.[0]
-  const pand = pandUrl ? await fetchJson(`${pandUrl}?f=json`, signal) : null
-  return {
-    oppervlakte: verblijfsobject.properties.oppervlakte,
-    gebruiksdoel: verblijfsobject.properties.gebruiksdoel,
-    status: verblijfsobject.properties.status,
-    bouwjaar: pand?.properties.bouwjaar ?? null,
-    adressenInPand: pand?.properties.aantal_verblijfsobjecten ?? null,
-    pandGeometrie: pand?.geometry ?? null,
-  }
+  if (!(await woning.laad(id))) return
+  zoekterm.value = adres.value.weergavenaam
+  // De kaart staat pas in de pagina als het laden klaar is.
+  await nextTick()
+  tekenKaart()
 }
 
 function tekenKaart() {
@@ -175,55 +44,26 @@ function tekenKaart() {
     map = null
   }
   if (!map) {
-    map = L.map(mapElement.value, { scrollWheelZoom: false, zoomControl: false })
-    map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>')
-    L.control.zoom({ position: 'topright', zoomInTitle: 'Inzoomen', zoomOutTitle: 'Uitzoomen' }).addTo(map)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map)
+    map = maakKaart(mapElement.value)
     kaartLagen = L.featureGroup().addTo(map)
   }
   kaartLagen.clearLayers()
   if (cluster.value) {
-    L.polygon(cluster.value.ringen.map((ring) => ring.map(([lon, lat]) => [lat, lon])), {
-      color: '#1f3f60', weight: 2, dashArray: '5 4', fillOpacity: 0.12,
-    }).bindTooltip('Woningcluster').addTo(kaartLagen)
+    L.polygon(naarLatLng(cluster.value.ringen), { color: '#1f3f60', weight: 2, dashArray: '5 4', fillOpacity: 0.12 })
+      .bindTooltip('Woningcluster').addTo(kaartLagen)
   }
   if (gebouw.value?.pandGeometrie) {
     L.geoJSON(gebouw.value.pandGeometrie, { style: { color: '#f0643c', weight: 3, fillOpacity: 0.35 } })
       .bindTooltip('Het pand').addTo(kaartLagen)
   }
   const [lon, lat] = adres.value.positie
-  L.circleMarker([lat, lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#111', fillOpacity: 1 })
-    .bindTooltip(adres.value.weergavenaam).addTo(kaartLagen)
+  puntMarker([lat, lon], { radius: 6 }).bindTooltip(adres.value.weergavenaam).addTo(kaartLagen)
   map.setView([lat, lon], 17)
   map.invalidateSize()
 }
 
-const periode = computed(() => bouwperiodeVanJaar(gebouw.value?.bouwjaar))
-const appartement = computed(() => isAppartement(gebouw.value?.adressenInPand))
-const labelLetter = computed(() => labelVan(label.value?.[0]))
-const aanpak = computed(() => aanpakVoorWoning({
-  bouwjaar: gebouw.value?.bouwjaar, energieklasse: label.value?.[0], appartement: appartement.value,
-}))
-const indicatie = computed(() => buurt.value && bewonersIndicatie(buurt.value))
-const buurtRoute = computed(() => buurt.value && ROUTES[routeVanGebied(buurt.value)]?.label)
-const rekenWoning = computed(() => ({
-  bouwjaar: gebouw.value?.bouwjaar ?? null, energieklasse: label.value?.[0] ?? null, appartement: appartement.value,
-}))
-const geenWoning = computed(() => gebouw.value && !gebouw.value.gebruiksdoel?.includes('woonfunctie'))
-
-watch(() => currentRoute.query.adres, (id) => { if (id) laadWoning(String(id)) })
-
-onMounted(() => {
-  if (currentRoute.query.adres) laadWoning(String(currentRoute.query.adres))
-})
-onBeforeUnmount(() => {
-  request.abort()
-  clearTimeout(suggestTimer)
-  map?.remove()
-})
+watch(() => currentRoute.query.adres, (id) => { if (id) laadWoning(String(id)) }, { immediate: true })
+onBeforeUnmount(() => map?.remove())
 </script>
 
 <template>
@@ -284,7 +124,7 @@ onBeforeUnmount(() => {
           <span
             v-if="labelLetter"
             class="class-badge woning-label"
-            :style="{ background: LABEL_KLEUREN[labelLetter], color: ['C', 'D', 'E'].includes(labelLetter) ? '#1f2933' : '#fff' }"
+            :style="{ background: LABEL_KLEUREN[labelLetter], color: tekstOpLabel(labelLetter) }"
           >
             Label {{ label[0] }}
           </span>
@@ -336,7 +176,7 @@ onBeforeUnmount(() => {
             <h2 id="buurt-titel">De buurt: {{ buurt.naam }}</h2>
             <p class="sidebar-hint">PBL Startanalyse 2026 · gemiddelden voor de hele buurt</p>
           </div>
-          <span class="class-badge" :style="{ background: klassen.get(buurt.klasse).color }">{{ klassen.get(buurt.klasse).label }}</span>
+          <span class="class-badge" :style="{ background: KLASSE_PER_KEY.get(buurt.klasse).color }">{{ KLASSE_PER_KEY.get(buurt.klasse).label }}</span>
         </div>
         <div v-if="buurt.kansScore != null" class="advice-stats">
           <div><span>Kansscore</span><strong>{{ Math.round(buurt.kansScore * 100) }} / 100</strong></div>

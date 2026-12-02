@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { findAreaAt } from '../src/lib/neighborhoods.js'
-import { BOUWPERIODEN, bouwperiodeVanJaar } from '../src/lib/opportunities.js'
+import { findAreaAt } from '../src/domain/neighborhoods.js'
+import { BOUWPERIODEN, bouwperiodeVanJaar } from '../src/domain/opportunities.js'
 
 // Bouwjaar van de woningen per buurt, uit de BAG (Kadaster) via PDOK.
 // Een woning is een verblijfsobject met een woonfunctie; het bouwjaar staat bij het pand

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { LABELS, labelProfiel, labelVan, telLabels, voegLabelsToe } from '../src/lib/energielabels.js'
-import { aggregeerWijken } from '../src/lib/opportunities.js'
+import { LABELS, labelProfiel, labelVan, telLabels, voegLabelsToe } from '../src/domain/energielabels.js'
+import { aggregeerWijken } from '../src/domain/opportunities.js'
 
 test('A+ en beter tellen als A; onbekende waarden geven geen label', () => {
   assert.equal(labelVan('A++++'), 'A')

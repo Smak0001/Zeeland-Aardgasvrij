@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { aanpakVoorWoning, clusterVanPunt, isAppartement, puntInRingen } from '../src/domain/woning.js'
 import {
-  aanpakVoorWoning, adresUit, clusterVanPunt, isAppartement, lookupUrl, puntInRingen, puntUitWkt, suggestUrl,
-  suggestiesUit, verblijfsobjectUrl,
-} from '../src/lib/woning.js'
+  adresUit, gebouwUit, lookupUrl, puntUitWkt, suggestUrl, suggestiesUit, verblijfsobjectUrl,
+} from '../src/infrastructure/pdok.js'
 
 test('de zoek-URL beperkt tot adressen in Zeeland', () => {
   const url = new URL(suggestUrl('  Nieuweweg 1 '))
@@ -68,4 +68,14 @@ test('de labelbestanden per gemeente bevatten BAG-nummers van die gemeente', () 
       assert.ok(jaar >= 2000 && jaar <= 2030, `${id}: ${jaar}`)
     }
   }
+})
+
+test('BAG-verblijfsobject en pand worden gebouwgegevens', () => {
+  const gebouw = gebouwUit(
+    { properties: { oppervlakte: 120, gebruiksdoel: ['woonfunctie'], status: 'Verblijfsobject in gebruik' } },
+    { properties: { bouwjaar: 1968, aantal_verblijfsobjecten: 1 }, geometry: { type: 'Polygon', coordinates: [] } },
+  )
+  assert.equal(gebouw.bouwjaar, 1968)
+  assert.equal(gebouw.adressenInPand, 1)
+  assert.equal(gebouwUit({ properties: {} }, null).bouwjaar, null)
 })

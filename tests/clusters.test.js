@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   CLUSTER_INSTELLINGEN, aanpakVoorCluster, beschrijfCluster, groeiClusters, maakVakjes, mediaan, naarGraden, naarMeters,
   overBuurtgrenzen, randen,
-} from '../src/lib/clusters.js'
+} from '../src/domain/clusters.js'
 
 const clusterData = JSON.parse(readFileSync(new URL('../public/data/zeeland-clusters.json', import.meta.url)))
 const kaart = JSON.parse(readFileSync(new URL('../public/data/zeeland-buurten-2026.geojson', import.meta.url)))

@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { findAreaAt } from '../../src/lib/neighborhoods.js'
-import { bouwperiodeVanJaar } from '../../src/lib/opportunities.js'
+import { findAreaAt } from '../../src/domain/neighborhoods.js'
+import { bouwperiodeVanJaar } from '../../src/domain/opportunities.js'
 
 // Leest de woningen uit de BAG-tegels die `npm run data:bouwjaren` in data/bag/ bewaart,
 // met bouwjaar, pand en buurt. Gedeeld door de scripts voor clusters en energielabels.

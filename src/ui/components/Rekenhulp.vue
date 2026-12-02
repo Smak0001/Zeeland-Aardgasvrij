@@ -1,19 +1,16 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { AANNAMES } from '../lib/opportunities.js'
+import { AANNAMES } from '../../domain/opportunities.js'
 import {
   MAATREGELEN, REKEN_AANNAMES, energieNaMaatregel, isolatieBesparing, standaardInvestering, tijdlijn, verbruikUitBuurt,
-} from '../lib/rekenhulp.js'
+} from '../../domain/rekenhulp.js'
+import { euro, euroCent as euro2, heelGetal as number } from '../format.js'
 
 // woning: { bouwjaar, energieklasse, appartement }, buurt: PBL-record voor het startverbruik.
 const props = defineProps({
   woning: { type: Object, required: true },
   buurt: { type: Object, default: null },
 })
-
-const euro = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
-const euro2 = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 })
-const number = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 0 })
 
 const gasM3 = ref(1200)
 const stroomKwh = ref(2500)
