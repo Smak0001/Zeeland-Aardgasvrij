@@ -6,6 +6,7 @@ export default createRouter({
   routes: [
     { path: '/', component: HomePage },
     { path: '/kansenkaart', component: () => import('./views/OpportunityMapPage.vue') },
+    { path: '/woning', component: () => import('./views/WoningPage.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior() {

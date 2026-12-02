@@ -22,6 +22,16 @@ aardgasvrije gebieden kunnen worden gevisualiseerd?
 - **Kansenkaart** voor alle 453 Zeeuwse buurten en 169 wijken, gekleurd per kansklasse.
 - **Wisselen tussen buurten en wijken**, filteren op gemeente, goedkoopste route
   (warmtenet, all-electric of hybride) en bouwperiode van de meeste woningen, en zoeken op naam.
+- **Vergelijk op route:** doe alsof heel Zeeland voor dezelfde route kiest (all-electric,
+  warmtenet of hybride) en vergelijk gebieden met dezelfde oplossing.
+- **Woningclusters:** groepen woningen met hetzelfde bouwjaar en type (grondgebonden of
+  appartementen), ook over buurtgrenzen heen, met per cluster een eerste richting voor de aanpak.
+- **Mijn woning:** vul een Zeeuws adres in en zie bouwjaar, energielabel, type, oppervlakte,
+  het pand op de kaart, een eerste richting voor de aanpak, de cijfers van de buurt en of de
+  woning in een woningcluster ligt. Met een **rekenhulp** die je eigen verbruik, een maatregel
+  (isoleren, hybride of volledige warmtepomp) en zelf betalen tegenover een lening vergelijkt.
+- **Energielabels** uit EP-Online per buurt, wijk en cluster, en een filter op clusters met
+  vooral goede of juist slechte labels.
 - **Mijn locatie:** springt naar de eigen buurt; de locatie blijft in de browser.
 - **Top startkansen:** ranglijst van buurten of wijken op kansscore.
 - **Advies per gebied:** kansscore, extra kosten, aantal woningen, goedkoopste route en
@@ -54,6 +64,7 @@ Alle formules, gebruikte PBL-velden, aannames en uitkomsten staan in
 | [PBL Startanalyse aardgasvrije buurten 2026](https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026) | Kosten, goedkoopste route, woningen, energieverbruik, jaarlasten | CC BY 4.0 NL |
 | [CBS Wijk- en Buurtkaart 2026 via PDOK](https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1) | Grenzen en namen van buurten en wijken | CC BY 4.0 |
 | [BAG (Kadaster) via PDOK](https://api.pdok.nl/kadaster/bag/ogc/v2) | Bouwjaar van de woningen per buurt | CC0 |
+| [EP-Online (RVO)](https://www.ep-online.nl) | Energielabels van de woningen | API-sleutel nodig |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Achtergrondkaart | ODbL |
 
 De energieprijzen voor de bewonersindicatie (gas €1,30 per m³, stroom €0,28 per kWh) zijn
@@ -100,8 +111,12 @@ grenzen en kansgegevens staan in het project zelf.
 | --- | --- |
 | `src/views/HomePage.vue` | Homepage met mini-kaart, uitleg en kerncijfers |
 | `src/views/OpportunityMapPage.vue` | De kansenkaart met filters, ranglijst en advies |
+| `src/views/WoningPage.vue` | Mijn woning: alles over één adres |
+| `src/components/Rekenhulp.vue`, `src/lib/rekenhulp.js` | Rekenhulp: besparing per maatregel en zelf betalen of lenen |
+| `src/lib/woning.js` | Adres zoeken (PDOK Locatieserver), BAG-gegevens omzetten, cluster bij een punt, aanpak per woning |
 | `src/lib/opportunities.js` | De kansberekening: scores, klassen, routes, wijkcijfers en bewonersindicatie |
 | `src/lib/neighborhoods.js` | Zoeken, filteren en de buurt bij een locatie vinden |
+| `src/lib/clusters.js` | Woningclusters maken uit BAG-woningen: raster, groeien, randen en aanpak |
 | `src/App.vue`, `src/router.js`, `src/main.js` | Paginaopbouw, routes en opstart |
 | `src/assets/main.css` | Styling, ook voor mobiel |
 | `public/data/` | Grenzen (GeoJSON), kansgegevens (JSON) en de mini-kaart (SVG) |
@@ -116,6 +131,8 @@ grenzen en kansgegevens staan in het project zelf.
 | `npm run data:update` | Haalt de CBS-grenzen van buurten en wijken op via PDOK |
 | `npm run data:kansen` | Haalt de PBL-bestanden op (een ZIP per gemeente, in `data/startanalyse/2026/`, niet in git) en schrijft `public/data/zeeland-kansen.json`; met `-- --vernieuw` worden de ZIP's opnieuw gedownload. Heeft `unzip` nodig |
 | `npm run data:bouwjaren` | Haalt woningen en panden uit de BAG op (tegels in `data/bag/`, niet in git), telt per buurt de woningen per bouwperiode en schrijft `public/data/zeeland-bouwjaren.json`; met `-- --vernieuw` opnieuw downloaden. Gebruikt de buurtgrenzen, dus draai eerst `data:update` |
+| `npm run data:energielabels` | Downloadt het totaalbestand van EP-Online (RVO, ongeveer 240 MB, in `data/ep-online/`, niet in git) en telt per buurt de energielabels van de woningen in `public/data/zeeland-energielabels.json`; het label per woning komt per gemeente in `public/data/energielabels/` voor de pagina Mijn woning. Heeft een API-sleutel nodig in `.env` (zie `.env.example`) en de BAG-tegels van `data:bouwjaren` |
+| `npm run data:clusters` | Maakt de woningclusters uit de BAG-tegels in `data/bag/` en schrijft `public/data/zeeland-clusters.json`. Draai eerst `data:bouwjaren` |
 | `npm run data:preview` | Tekent de mini-kaart voor de homepage opnieuw (`public/data/zeeland-kansen-preview.svg`) |
 
 Voer ze in deze volgorde uit. Een gewone build en de GitHub-controles gebruiken de

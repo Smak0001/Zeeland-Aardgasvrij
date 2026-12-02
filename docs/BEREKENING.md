@@ -12,7 +12,8 @@ De code staat in:
 | Grenzen ophalen | [`scripts/update-neighborhoods.mjs`](../scripts/update-neighborhoods.mjs) (`npm run data:update`) |
 | Bouwjaren ophalen | [`scripts/update-bouwjaren.mjs`](../scripts/update-bouwjaren.mjs) (`npm run data:bouwjaren`) |
 | Berekening | [`src/lib/opportunities.js`](../src/lib/opportunities.js) |
-| Tests | [`tests/opportunities.test.js`](../tests/opportunities.test.js) (`npm test`) |
+| Woningclusters | [`scripts/update-clusters.mjs`](../scripts/update-clusters.mjs) (`npm run data:clusters`) en [`src/lib/clusters.js`](../src/lib/clusters.js) |
+| Tests | [`tests/opportunities.test.js`](../tests/opportunities.test.js) en [`tests/clusters.test.js`](../tests/clusters.test.js) (`npm test`) |
 
 ## 1. Bronnen
 
@@ -21,6 +22,7 @@ De code staat in:
 | [PBL Startanalyse aardgasvrije buurten](https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026) | 2026 (bijgewerkt 7 oktober 2026) | kosten, strategie, woningen, energiegebruik, jaarlasten | CC BY 4.0 NL |
 | [CBS Wijk- en Buurtkaart via PDOK](https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1) | 2026 | grenzen en namen van buurten en wijken | CC BY 4.0 |
 | [BAG (Kadaster) via PDOK](https://api.pdok.nl/kadaster/bag/ogc/v2) | actueel bij ophalen | bouwjaar van de woningen | CC0 |
+| [EP-Online (RVO)](https://www.ep-online.nl) | maandelijks totaalbestand | energielabels van de woningen | API-sleutel nodig |
 
 De PBL-data komt per gemeente als ZIP van
 `https://dataportaal.pbl.nl/data/Startanalyse_aardgasvrije_buurten/2026/Gemeentedata_op_buurtniveau/<Gemeente>.zip`,
@@ -336,7 +338,156 @@ Bij een gelijke stand wint de oudste periode.
 Het aantal BAG-woningen wijkt iets af van PBL (`woningen`), omdat PBL met aansluitingen
 en een ander peilmoment werkt. Voor de verdeling gebruiken we alleen de BAG-telling.
 
-## 8. Bekende beperkingen
+## 8. Woningclusters
+
+Een CBS-buurt bestaat vaak uit delen die heel verschillend zijn. Voorbeeld uit het gesprek
+met de provincie: in een Hulster wijk staan jaren-70-woningen naast woningen van rond 2000,
+en die vragen elk een eigen aanpak en hebben andere kosten. Woningclusters laten groepen
+woningen zien die bij elkaar horen, los van de buurtgrenzen.
+
+De code staat in [`src/lib/clusters.js`](../src/lib/clusters.js), het script in
+[`scripts/update-clusters.mjs`](../scripts/update-clusters.mjs) (`npm run data:clusters`).
+Het gebruikt dezelfde BAG-tegels als de bouwjaren (`data/bag/`).
+
+### Werkwijze
+
+1. **Woningen.** Elk verblijfsobject met woonfunctie, met het oudste geldige bouwjaar van
+   zijn pand(en). Een woning in een pand met 4 of meer woningen telt als **appartement**.
+2. **Raster.** Zeeland wordt verdeeld in vakjes van 100 × 100 meter. Per vakje berekenen we
+   het mediane bouwjaar, de spreiding (90e min 10e percentiel) en het type: appartementen als
+   meer dan de helft van de woningen een appartement is, anders grondgebonden.
+3. **Gemengde vakjes tellen niet mee.** Is de spreiding in een vakje meer dan 20 jaar (een oude
+   kern met nieuwbouw ertussen), dan hoort het vakje in geen enkele cluster.
+4. **Groeien.** We beginnen bij het vakje met de meeste woningen en voegen aangrenzende vakjes
+   (boven, onder, links, rechts) toe als ze:
+   - hetzelfde type hebben;
+   - in mediaan bouwjaar niet meer dan 8 jaar van het startvakje afwijken;
+   - de cluster niet meer dan 15 jaar laten beslaan (verschil tussen oudste en jongste vakje).
+   Daarna het volgende nog vrije vakje, enzovoort.
+5. **Filter.** Een cluster telt mee als hij minstens 30 woningen heeft en de middelste 80% van
+   de bouwjaren binnen 20 jaar ligt.
+6. **Rand.** De buitenrand van de vakjes wordt als ringen opgeslagen (gaten ook) en op de kaart
+   getekend met de even-oneven-regel.
+
+De instellingen staan in `CLUSTER_INSTELLINGEN` en in de metadata van het bestand.
+
+### Uitkomst
+
+| | Aantal |
+| --- | --- |
+| Clusters | 701 |
+| Woningen in een cluster | 87.234 van 196.449 (44%) |
+| Clusters van appartementen | 196 |
+| Clusters over een buurtgrens (minstens twee buurten met elk ≥ 10% van de woningen) | 64 |
+
+### Energielabels
+
+De energielabels komen uit het maandelijkse totaalbestand van
+[EP-Online](https://www.ep-online.nl) (RVO), via `npm run data:energielabels`
+([`scripts/update-energielabels.mjs`](../scripts/update-energielabels.mjs)):
+
+- Het script vraagt met de API-sleutel (`EP_ONLINE_API_KEY` in `.env`, zie `.env.example`)
+  de downloadlink op via `GET /api/v5/Mutatiebestand/DownloadInfo?fileType=csv` en downloadt
+  de zip (ongeveer 240 MB) naar `data/ep-online/` (niet in git). Een zip die er al staat wordt
+  hergebruikt; `-- --vernieuw` haalt een nieuwe op.
+- De CSV (1,6 GB) wordt regel voor regel gelezen. We houden alleen rijen over met een
+  `BAGVerblijfsobjectID` van een Zeeuwse woning uit de BAG-tegels en `Gebouwklasse` `W`.
+  Labels met `Status` `Vergunningsaanvraag…` vallen af (die woning bestaat nog niet). Labels
+  van voor 2021 (oude methode) hebben een leeg statusveld en tellen wel mee. Heeft een woning
+  meer labels, dan telt het laatst geregistreerde.
+- `A+` t/m `A+++++` tellen als `A` (`labelVan` in [`src/lib/energielabels.js`](../src/lib/energielabels.js)).
+- Uitvoer: `public/data/zeeland-energielabels.json` (per buurt het aantal woningen per label),
+  `public/data/energielabels/<gemeentecode>.json` (per woning de energieklasse zoals
+  geregistreerd en het registratiejaar, voor de pagina Mijn woning; de eerste vier cijfers
+  van het BAG-nummer zijn de gemeentecode) en `data/ep-online/zeeland-labels.json` (per
+  woning, alleen lokaal, voor de clusters).
+
+Uitkomst (totaalbestand van 1 november 2026): 113.509 van de 196.449 Zeeuwse woningen
+(58%) hebben een label. Daarvan 38% A of beter, 17% B, 22% C, 9% D, 6% E, 4% F en 4% G.
+
+Op de kaart staat de labelverdeling in het advies van een buurt, wijk en cluster. Clusters
+kun je filteren op de grootste groep: vooral A–B, vooral C–D of vooral E–G
+(`LABELGROEPEN`). Woningen zonder geregistreerd label tellen niet mee in de aandelen; de
+dekking staat erbij. Labels tellen niet mee in de kansscore of in het vormen van de
+clusters: daarvoor hebben te veel woningen geen label.
+
+Volgorde bij verversen: `data:bouwjaren` (BAG-tegels met BAG-nummers), dan
+`data:energielabels`, dan `data:clusters`.
+
+### Wat er (nog) niet in zit
+
+- **Eigendom** (koop, particuliere huur, sociale huur). Dat is niet per woning als open data
+  beschikbaar; CBS publiceert alleen percentages per buurt.
+- **Kosten per cluster.** PBL rekent per buurt. Bij een cluster tonen we daarom de buurten
+  waar hij in ligt, met hun kansklasse en route, en een eerste richting voor de aanpak op
+  basis van bouwjaar en type (`aanpakVoorCluster`). Dat is geen kostenberekening.
+
+## 9. Mijn woning
+
+De pagina **Mijn woning** (`src/views/WoningPage.vue`, logica in
+[`src/lib/woning.js`](../src/lib/woning.js)) zoekt alles op over één adres. De site heeft geen
+server, dus de browser vraagt de gegevens zelf op:
+
+| Gegeven | Bron | Hoe |
+| --- | --- | --- |
+| Adressuggesties | PDOK Locatieserver | `/suggest?q=…&fq=type:adres&fq=provincienaam:Zeeland` terwijl je typt (na 250 ms pauze) |
+| Adres, BAG-nummer, buurtcode, locatie | PDOK Locatieserver | `/lookup?id=…` |
+| Oppervlakte, gebruiksdoel | BAG via PDOK | `verblijfsobject/items?identificatie=<BAG-nummer>` |
+| Bouwjaar, aantal adressen in het pand, pandvorm | BAG via PDOK | het pand uit `pand.href` |
+| Energielabel | EP-Online | `public/data/energielabels/<gemeentecode>.json` (vooraf gemaakt) |
+| Buurtcijfers en kansklasse | PBL | `zeeland-kansen.json`, met dezelfde scores als de kaart |
+| Woningcluster | eigen berekening | het punt van het adres binnen de ringen van een cluster (`clusterVanPunt`) |
+
+- Het energielabel wordt niet live bij EP-Online opgevraagd: daarvoor is de API-sleutel nodig,
+  en die mag niet in de browser staan. Daarom gebruikt de pagina het maandelijkse totaalbestand.
+- Een pand met 4 of meer adressen telt als appartement, net als bij de clusters.
+- De aanpak (`aanpakVoorWoning`) gaat eerst uit van het label (A–B: al goed geïsoleerd;
+  C–D: beperkt na-isoleren; E–G: eerst isoleren) en anders van het bouwjaar. Bij een
+  appartement komt er een zin over een collectieve oplossing bij.
+- Het adres staat in de URL (`#/woning?adres=<id>`), zodat je een woning kunt delen.
+  Het getypte adres gaat alleen naar PDOK; de site bewaart niets.
+- De knop naar de kansenkaart gebruikt `#/kansenkaart?buurt=<buurtcode>`; de kaart
+  selecteert dan die buurt.
+
+### Rekenhulp
+
+Onder de woninggegevens staat een rekenhulp (`src/components/Rekenhulp.vue`, logica in
+[`src/lib/rekenhulp.js`](../src/lib/rekenhulp.js)). Die beantwoordt de vraag van de
+provincie: isolatie of een warmtepomp betaal je één keer, of met een lening van 10 tot 20
+jaar. Na de looptijd stopt de lening en houd je alleen de lagere energierekening over. De
+bewonersindicatie op de kansenkaart rekent nog met een vaste jaarlast.
+
+**Invoer** (alles aan te passen op de pagina):
+
+| Invoer | Startwaarde |
+| --- | --- |
+| Gas- en stroomverbruik per jaar | gemiddelde woning in de buurt: `gasVoor` / 0,03165 m³ en `elekVoor` × 277,78 kWh (PBL, Referentie 2030) |
+| Maatregel | isoleren als isoleren ≥ 35% scheelt, anders hybride warmtepomp |
+| Investering | isoleren €2.000, €6.000 of €12.000 (naar label of bouwjaar), hybride €5.500, volledige warmtepomp €12.000 |
+| Subsidie | €0 (verwijzing naar de ISDE) |
+| Lening | 15 jaar, 3% rente; keuze 10, 15 of 20 jaar |
+
+**Energie na de maatregel** (`energieNaMaatregel`):
+
+- Warmtevraag = gas × 0,03165 GJ/m³ × 277,78 kWh/GJ × 0,9 (ketelrendement).
+- Isoleren verlaagt de warmtevraag met een percentage naar label (A 5%, B 10%, C 20%,
+  D 25%, E 35%, F 40%, G 45%) of, zonder label, naar bouwjaar (vóór 1975 35%,
+  1975–1991 20%, later 5%) (`isolatieBesparing`).
+- Hybride warmtepomp: 60% van de warmte met SCOP 4, de rest met de cv-ketel.
+- Volledige warmtepomp: alle warmte met SCOP 3,5; geen gas meer, dus ook geen vaste
+  kosten voor de gasaansluiting (€280 per jaar).
+- Prijzen zoals bij de bewonersindicatie: €1,30 per m³ en €0,28 per kWh.
+
+**Betalen** (`tijdlijn`, `jaarlastLening`): zelf betalen trekt de investering min subsidie
+in jaar 0 af; een annuïteitenlening kost elke maand hetzelfde bedrag tot de looptijd om is.
+Per jaar telt de besparing op. Terugverdiend is het eerste jaar vanaf wanneer de stand
+blijvend niet meer onder nul komt. De grafiek loopt over 30 jaar.
+
+Niet meegerekend: prijsstijgingen, vervanging van warmtepomp of cv-ketel (na ongeveer 15 tot
+20 jaar), onderhoud en de waarde van een woning met een beter label. Alle aannames staan in
+`REKEN_AANNAMES` en zijn een keuze van het team.
+
+## 10. Bekende beperkingen
 
 - De score kijkt alleen naar maatschappelijke kosten en het aantal woningen. Draagvlak,
   netcapaciteit, uitvoerbaarheid en gemeentelijke plannen zitten er nog niet in.
@@ -347,7 +498,7 @@ en een ander peilmoment werkt. Voor de verdeling gebruiken we alleen de BAG-tell
 - De bewonersindicatie gebruikt gemiddelden van de buurt. Een individuele woning kan
   sterk afwijken.
 
-## 9. Opnieuw berekenen
+## 11. Opnieuw berekenen
 
 ```sh
 npm run data:update               # CBS-grenzen van buurten en wijken
@@ -355,6 +506,8 @@ npm run data:kansen               # PBL-data omzetten (gebruikt lokale ZIP's als
 npm run data:kansen -- --vernieuw # PBL-ZIP's opnieuw downloaden
 npm run data:bouwjaren            # BAG-bouwjaren per buurt (gebruikt lokale tegels als die er zijn)
 npm run data:bouwjaren -- --vernieuw # BAG-tegels opnieuw downloaden
+npm run data:energielabels        # energielabels uit EP-Online (API-sleutel in .env)
+npm run data:clusters             # woningclusters uit de BAG-tegels (en labels als die er zijn)
 npm test
 ```
 

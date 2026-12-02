@@ -57,10 +57,14 @@ async function fetchJson(url) {
 }
 
 // Haalt alle pagina's van één tegel op en bewaart alleen de velden die we nodig hebben.
-async function fetchTile(collection, tile, extraQuery, pick) {
+// Met `isActueel` kan een tegel uit een oudere versie van dit script opnieuw worden opgehaald.
+async function fetchTile(collection, tile, extraQuery, pick, isActueel = () => true) {
   const name = `${collection}-${tile.join('_')}.json`
   const file = new URL(name, cacheDirectory)
-  if (!refresh && existsSync(file)) return JSON.parse(await readFile(file, 'utf8'))
+  if (!refresh && existsSync(file)) {
+    const cached = JSON.parse(await readFile(file, 'utf8'))
+    if (isActueel(cached)) return cached
+  }
   const items = []
   let url = `${api}/${collection}/items?f=json&limit=1000&bbox=${tile.join(',')}${extraQuery}`
   while (url) {
@@ -94,7 +98,11 @@ const verblijfsobjecten = (await inParallel(tiles, 6, (tile) => fetchTile('verbl
     (properties.gebruiksdoel ?? '').split(',').includes('woonfunctie'),
     (properties['pand.href'] ?? []).map((href) => href.split('/').pop()),
     geometry.coordinates.map((value) => Number(value.toFixed(6))),
-  ])))
+    // Het BAG-nummer van 16 cijfers; daarmee koppelen we de energielabels van EP-Online.
+    properties.identificatie,
+  ],
+  // Tegels van voor het BAG-nummer hebben 5 velden per woning; die halen we opnieuw op.
+  (cached) => cached.every((item) => item.length >= 6))))
 // Een object op een tegelrand komt twee keer terug; we tellen het één keer.
 const woningen = [...new Map(verblijfsobjecten
   .filter(([, status, woonfunctie]) => woonfunctie && BESTAANDE_STATUSSEN.has(status))

@@ -10,6 +10,8 @@
     "data:update": "node scripts/update-neighborhoods.mjs",
     "data:kansen": "node scripts/update-opportunities.mjs",
     "data:bouwjaren": "node scripts/update-bouwjaren.mjs",
+    "data:energielabels": "node scripts/update-energielabels.mjs",
+    "data:clusters": "node scripts/update-clusters.mjs",
     "test": "node --test tests/*.test.js",
     "data:preview": "node scripts/build-preview-map.mjs"
   },

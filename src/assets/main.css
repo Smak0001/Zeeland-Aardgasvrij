@@ -213,3 +213,62 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
   .topic-grid { grid-template-columns: 1fr; }
   .site-footer { flex-direction: column; gap: 0.25rem; }
 }
+
+/* Woningclusters */
+.cluster-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 1.4rem; margin: 0 0 1rem; }
+.cluster-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; font-weight: 600; cursor: pointer; }
+.cluster-toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--color-primary); }
+.cluster-toggle small { flex-basis: 100%; font-weight: 400; color: var(--color-muted); }
+.class-legend .legend-dashed { background: none; border: 2px dashed var(--color-ink); height: 0.6rem; }
+.cluster-aanpak { margin: 0; padding-left: 1.2rem; line-height: 1.55; }
+.cluster-aanpak li + li { margin-top: 0.4rem; }
+.cluster-buurten td, .cluster-buurten th { text-align: left; }
+.link-button { padding: 0; border: 0; background: none; color: var(--color-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.link-button:hover { color: var(--color-primary); }
+.cluster-controls { margin-top: 1rem; }
+.cluster-controls label[for] { display: grid; gap: 0.4rem; min-width: 200px; font-size: 0.85rem; font-weight: 650; }
+.cluster-controls select { padding: 0.75rem; background: white; color: var(--color-ink); border: 1px solid var(--color-border); border-radius: 0.4rem; font: inherit; font-weight: 400; }
+.label-legend { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
+
+/* Mijn woning */
+.woning-zoek { position: relative; display: grid; gap: 0.4rem; max-width: 640px; margin-bottom: 1.5rem; font-size: 0.85rem; font-weight: 650; }
+.woning-zoek input { width: 100%; padding: 0.85rem; background: white; color: var(--color-ink); border: 1px solid var(--color-border); border-radius: 0.4rem; font: inherit; font-size: 1rem; font-weight: 400; }
+.woning-zoek .sidebar-hint { font-weight: 400; }
+.woning-suggesties { position: absolute; top: 4.3rem; left: 0; right: 0; z-index: 1000; margin: 0; padding: 0.3rem 0; list-style: none; background: white; border: 1px solid var(--color-border); border-radius: 0.4rem; box-shadow: 0 8px 24px rgb(31 63 96 / 0.15); font-size: 0.95rem; font-weight: 400; }
+.woning-suggesties li { padding: 0.55rem 0.85rem; cursor: pointer; }
+.woning-suggesties li[aria-selected="true"], .woning-suggesties li:hover { background: var(--color-surface); }
+.woning-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.woning-kaart { height: 300px; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+.woning-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.woning-stats small { display: block; margin-top: 0.3rem; color: var(--color-muted); font-size: 0.8rem; }
+.woning-resultaat, .woning-page .area-advice + .area-advice { margin-bottom: 1.5rem; }
+.woning-link { display: inline-block; margin-top: 0.5rem; text-decoration: none; }
+.woning-geen-cluster { margin-bottom: 1.5rem; }
+@media (max-width: 760px) { .woning-grid { grid-template-columns: 1fr; } }
+
+/* Rekenhulp */
+.rekenhulp { margin-bottom: 1.5rem; }
+.rekenhulp-invoer { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.rekenhulp-invoer fieldset { display: grid; gap: 0.6rem; align-content: start; margin: 0; padding: 0.9rem 1rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+.rekenhulp-invoer legend { padding: 0 0.3rem; font-weight: 700; }
+.rekenhulp-invoer label { display: grid; gap: 0.3rem; font-size: 0.85rem; font-weight: 650; }
+.rekenhulp-invoer input[type="number"], .rekenhulp-invoer select { padding: 0.6rem; background: white; color: var(--color-ink); border: 1px solid var(--color-border); border-radius: 0.4rem; font: inherit; font-weight: 400; }
+.rekenhulp-invoer small { color: var(--color-muted); font-size: 0.8rem; line-height: 1.45; }
+.rekenhulp-invoer .rekenhulp-keuze { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 400; cursor: pointer; }
+.rekenhulp-keuze input { margin-top: 0.2rem; accent-color: var(--color-primary); }
+.rekenhulp-keuze span { display: grid; gap: 0.15rem; }
+.rekenhulp-vergelijking { margin-block: 1rem; }
+.rekenhulp-vergelijking th[scope="row"] { text-align: left; font-weight: 600; }
+.rekenhulp-grafiek { margin: 1rem 0; }
+.rekenhulp-grafiek figcaption { margin-bottom: 0.5rem; font-weight: 650; font-size: 0.9rem; }
+.rekenhulp-grafiek svg { width: 100%; height: auto; overflow: visible; }
+.rekenhulp-grafiek text { fill: var(--color-muted); font-size: 11px; }
+.rekenhulp-grafiek .raster { stroke: var(--color-border); stroke-width: 1; }
+.rekenhulp-grafiek .nullijn { stroke: var(--color-ink); stroke-width: 1.5; }
+.rekenhulp-grafiek .lening-einde { stroke: var(--color-muted); stroke-dasharray: 4 4; }
+.rekenhulp-grafiek .lening-label { font-size: 11px; }
+.rekenhulp-grafiek .lijn { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.rekenhulp-grafiek .lijn.zelf, .rekenhulp-legenda .zelf { stroke: var(--color-petrol); background: var(--color-petrol); }
+.rekenhulp-grafiek .lijn.lening, .rekenhulp-legenda .lening { stroke: var(--color-orange); background: var(--color-orange); }
+.rekenhulp-legenda { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.4rem 0 0; padding: 0; list-style: none; font-size: 0.85rem; color: var(--color-muted); }
+.rekenhulp-legenda i { display: inline-block; width: 1rem; height: 0.25rem; margin-right: 0.35rem; vertical-align: middle; border-radius: 1px; }

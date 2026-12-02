@@ -1,5 +1,6 @@
 // Kansberekening op basis van de PBL Startanalyse aardgasvrije buurten.
 // Alles in dit bestand is pure rekenlogica, zodat het los te testen is.
+import { telLabels } from './energielabels.js'
 
 export const MIN_WONINGEN = 10
 export const GEWICHT_KOSTEN = 0.7
@@ -247,6 +248,7 @@ export function aggregeerWijken(buurten) {
       gasNa: gewogenGemiddelde(items, 'gasNa', 'woningen'),
       elekNa: gewogenGemiddelde(items, 'elekNa', 'woningen'),
       bouwjaren: telBouwjaren(items),
+      labels: telLabels(items),
       ...groenGasVanWijk(items, woningen),
     }
   })

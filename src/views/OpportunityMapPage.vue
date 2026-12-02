@@ -6,8 +6,10 @@ import 'leaflet/dist/leaflet.css'
 import { filterNeighborhoods, findAreaAt, getMunicipalities } from '../lib/neighborhoods.js'
 import {
   AANNAMES, BOUWPERIODEN, GEWICHT_KOSTEN, GEWICHT_OMVANG, KLASSEN, MIN_GROEN_GAS_AANDEEL, MIN_WONINGEN, ROUTES, STRATEGIEEN, VARIANTEN,
-  aggregeerWijken, beoordeel, bewonersIndicatie, bouwjaarProfiel, metRoute, routeVanGebied, strategieVan, voegBouwjarenToe,
+  aggregeerWijken, beoordeel, bewonersIndicatie, bouwjaarProfiel, bouwperiodeVanJaar, metRoute, routeVanGebied, strategieVan, voegBouwjarenToe,
 } from '../lib/opportunities.js'
+import { WONINGTYPES, aanpakVoorCluster, clusterTitel } from '../lib/clusters.js'
+import { LABELGROEPEN, LABELS, LABEL_KLEUREN, labelProfiel, voegLabelsToe } from '../lib/energielabels.js'
 
 // Van warm (oud, vaak slecht geïsoleerd) naar koel (nieuw); los van de kansklassekleuren.
 const PERIODE_KLEUREN = ['#7a4e2d', '#c08a4d', '#8fb9a8', '#2f6f73']
@@ -33,6 +35,7 @@ const municipalityCode = ref('')
 const route = ref('')
 const bouwperiode = ref('')
 const hasBouwjaren = ref(false)
+const hasLabels = ref(false)
 const search = ref('')
 const selectedCode = ref(null)
 const showAll = ref(false)
@@ -41,6 +44,15 @@ const loadError = ref(false)
 const tileError = ref(false)
 const locating = ref(false)
 const locationMessage = ref('')
+// Woningclusters: groepen woningen met hetzelfde bouwjaar en type, los van de buurtgrenzen.
+const showClusters = ref(false)
+const clusterData = shallowRef(null)
+const clusterLoading = ref(false)
+const clusterError = ref(false)
+const clusterType = ref('')
+const alleenOverGrens = ref(false)
+const clusterLabel = ref('')
+const selectedClusterId = ref(null)
 
 const config = computed(() => levels[level.value])
 // Scores worden binnen Zeeland bepaald: buurten tegen buurten en wijken tegen wijken,
@@ -93,6 +105,7 @@ const selectedFeature = computed(() => filtered.value.find((feature) => codeOf(f
 const selected = computed(() => selectedFeature.value && recordOf(selectedFeature.value))
 const indicatie = computed(() => selected.value && bewonersIndicatie(selected.value))
 const profiel = computed(() => selected.value && bouwjaarProfiel(selected.value))
+const labels = computed(() => selected.value && labelProfiel(selected.value.labels, selected.value.woningen))
 const vergelijkLabel = computed(() => routeLabel(vergelijk.value).toLowerCase())
 // Wat de gekozen route meer (of minder) kost dan de goedkoopste route van PBL.
 const meerkostenRoute = computed(() => {
@@ -116,7 +129,33 @@ const groenGasMelding = computed(() => {
   }
   return gebied.groenGas === false ? 'PBL wijst deze buurt geen groen gas toe. Hybride is hier geen optie.' : ''
 })
-const hasFilters = computed(() => Boolean(municipalityCode.value || route.value || bouwperiode.value || search.value))
+const hasFilters = computed(() => Boolean(municipalityCode.value || route.value || bouwperiode.value || search.value
+  || clusterType.value || alleenOverGrens.value || clusterLabel.value))
+const clustersHebbenLabels = computed(() => Boolean(clusterData.value?.some((cluster) => cluster.labels)))
+const visibleClusters = computed(() => (showClusters.value && clusterData.value ? clusterData.value.filter((cluster) => (
+  (!municipalityCode.value || cluster.gemeentecode === municipalityCode.value)
+  && (!clusterType.value || cluster.type === clusterType.value)
+  && (!alleenOverGrens.value || cluster.overBuurtgrenzen)
+  && (!bouwperiode.value || clusterPeriode(cluster) === bouwperiode.value)
+  && (!clusterLabel.value || clusterLabels(cluster)?.groep === clusterLabel.value)
+)) : []))
+const selectedClusterLabels = computed(() => selectedCluster.value && clusterLabels(selectedCluster.value))
+const selectedCluster = computed(() => visibleClusters.value.find((cluster) => cluster.id === selectedClusterId.value) ?? null)
+const clusterWoningen = computed(() => visibleClusters.value.reduce((som, cluster) => som + cluster.woningen, 0))
+// De buurten waar de geselecteerde cluster in ligt, met hun PBL-cijfers.
+const clusterBuurten = computed(() => {
+  const cluster = selectedCluster.value
+  if (!cluster) return []
+  const namen = new Map(features.value.buurt.map((feature) => [codeOf(feature), feature]))
+  return Object.entries(cluster.buurten)
+    .filter(([, aantal], index) => index < 5 || aantal >= cluster.woningen * 0.05)
+    .map(([code, aantal]) => ({
+      code,
+      aantal,
+      feature: namen.get(code),
+      record: records.value.buurt.get(code),
+    }))
+})
 const routeMix = computed(() => {
   const verdeling = selected.value?.routeVerdeling
   if (!verdeling || Object.keys(verdeling).length < 2) return null
@@ -128,6 +167,8 @@ const cachedLayers = { buurt: new Map(), wijk: new Map() }
 let map
 let visibleLayers
 let locationMarker
+let clusterGroup
+const clusterLayers = new Map()
 
 function codeOf(feature) {
   return feature.properties[levels[feature.properties.niveau].code]
@@ -163,6 +204,40 @@ function periodeOf(feature) {
   return bouwjaarProfiel(recordOf(feature))?.meeste ?? null
 }
 
+function clusterPeriode(cluster) {
+  return bouwperiodeVanJaar(Math.round(cluster.mediaan))?.key ?? null
+}
+
+// De labeltelling van een cluster staat als array in de volgorde van LABELS.
+const clusterLabelCache = new WeakMap()
+function clusterLabels(cluster) {
+  if (!cluster.labels) return null
+  if (!clusterLabelCache.has(cluster)) {
+    const telling = Object.fromEntries(LABELS.map((label, index) => [label, cluster.labels[index]]))
+    clusterLabelCache.set(cluster, labelProfiel(telling, cluster.woningen))
+  }
+  return clusterLabelCache.get(cluster)
+}
+
+function clusterKleur(cluster) {
+  return PERIODE_KLEUREN[BOUWPERIODEN.findIndex((periode) => periode.key === clusterPeriode(cluster))] ?? '#666'
+}
+
+function clusterStyle(cluster) {
+  const active = cluster.id === selectedClusterId.value
+  return {
+    color: active ? '#111' : clusterKleur(cluster),
+    weight: active ? 4 : 2,
+    dashArray: cluster.type === 'appartementen' ? '5 4' : null,
+    fillColor: clusterKleur(cluster),
+    fillOpacity: active ? 0.75 : 0.55,
+  }
+}
+
+function labelAria(profiel) {
+  return LABELS.map((label) => `Label ${label}: ${percent(profiel.aandelen[label])}`).join(', ')
+}
+
 function periodeLabel(key) {
   return BOUWPERIODEN.find((periode) => periode.key === key)?.label ?? ''
 }
@@ -190,11 +265,13 @@ function boundaryStyle(feature) {
     color: active ? '#111' : '#fff',
     weight: active ? 3 : 0.8,
     fillColor: klassen.get(klasseOf(feature)).color,
-    fillOpacity: active ? 0.9 : 0.7,
+    // Met de clusters erbij worden de buurten lichter, zodat de clusters opvallen.
+    fillOpacity: showClusters.value ? (active ? 0.45 : 0.25) : (active ? 0.9 : 0.7),
   }
 }
 
 function selectArea(feature) {
+  selectedClusterId.value = null
   selectedCode.value = codeOf(feature)
   const layer = cachedLayers[level.value].get(selectedCode.value)
   if (layer) map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 14 })
@@ -203,6 +280,64 @@ function selectArea(feature) {
 function updateSelection() {
   visibleLayers?.eachLayer((layer) => layer.setStyle(boundaryStyle(layer.feature)))
   cachedLayers[level.value].get(selectedCode.value)?.bringToFront()
+  clusterGroup?.bringToFront()
+}
+
+// Vanuit een cluster naar een buurt: eerst naar buurtniveau, want die wissel wist de selectie.
+async function openBuurt(feature) {
+  if (level.value !== 'buurt') {
+    level.value = 'buurt'
+    await nextTick()
+  }
+  selectArea(feature)
+}
+
+function selectCluster(cluster) {
+  selectedClusterId.value = cluster.id
+  const layer = clusterLayers.get(cluster.id)
+  if (layer) map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 15 })
+}
+
+function clusterLayer(cluster) {
+  if (!clusterLayers.has(cluster.id)) {
+    // Alle ringen in één polygoon: Leaflet vult met de even-oneven-regel, dus gaten blijven open.
+    const layer = L.polygon(cluster.ringen.map((ring) => ring.map(([lon, lat]) => [lat, lon])), clusterStyle(cluster))
+    const label = document.createElement('span')
+    label.textContent = `${clusterTitel(cluster)} · ${number.format(cluster.woningen)} woningen`
+    layer.bindTooltip(label, { sticky: true })
+    layer.on('click', () => selectCluster(cluster))
+    clusterLayers.set(cluster.id, layer)
+  }
+  return clusterLayers.get(cluster.id)
+}
+
+function showVisibleClusters() {
+  if (!clusterGroup) return
+  if (!visibleClusters.value.some((cluster) => cluster.id === selectedClusterId.value)) selectedClusterId.value = null
+  clusterGroup.clearLayers()
+  for (const cluster of visibleClusters.value) clusterGroup.addLayer(clusterLayer(cluster))
+  updateSelection()
+}
+
+function updateClusterSelection() {
+  for (const cluster of visibleClusters.value) clusterLayers.get(cluster.id)?.setStyle(clusterStyle(cluster))
+  clusterLayers.get(selectedClusterId.value)?.bringToFront()
+}
+
+// De clusters worden pas opgehaald als iemand ze aanzet; de kaart werkt ook zonder.
+async function loadClusters() {
+  if (clusterData.value || clusterLoading.value) return
+  clusterLoading.value = true
+  clusterError.value = false
+  try {
+    const data = await fetchJson('zeeland-clusters.json')
+    if (!Array.isArray(data.clusters)) throw new Error('Ongeldig clusterbestand')
+    clusterData.value = data.clusters
+  } catch {
+    if (!request.signal.aborted) clusterError.value = true
+  } finally {
+    clusterLoading.value = false
+  }
 }
 
 function showFilteredAreas() {
@@ -223,6 +358,9 @@ function resetFilters() {
   route.value = ''
   bouwperiode.value = ''
   search.value = ''
+  clusterType.value = ''
+  alleenOverGrens.value = false
+  clusterLabel.value = ''
   selectedCode.value = null
 }
 
@@ -281,9 +419,11 @@ async function loadData() {
   loadError.value = false
   try {
     // De bouwjaren zijn een extraatje: ontbreekt dat bestand, dan werkt de kaart gewoon zonder dat filter.
-    const [buurtData, wijkData, kansen, bouwjaren] = await Promise.all([
+    // Net als de bouwjaren zijn de energielabels een extraatje.
+    const [buurtData, wijkData, kansen, bouwjaren, energielabels] = await Promise.all([
       fetchJson(levels.buurt.file), fetchJson(levels.wijk.file), fetchJson('zeeland-kansen.json'),
       fetchJson('zeeland-bouwjaren.json').catch(() => null),
+      fetchJson('zeeland-energielabels.json').catch(() => null),
     ])
     for (const data of [buurtData, wijkData]) {
       if (data.type !== 'FeatureCollection' || !Array.isArray(data.features) || !data.features.length) {
@@ -293,8 +433,9 @@ async function loadData() {
     if (!Array.isArray(kansen.buurten)) throw new Error('Ongeldig kansenbestand')
     if (request.signal.aborted) return
 
-    const buurten = voegBouwjarenToe(kansen.buurten, bouwjaren?.buurten)
+    const buurten = voegLabelsToe(voegBouwjarenToe(kansen.buurten, bouwjaren?.buurten), energielabels?.buurten)
     hasBouwjaren.value = buurten.some((buurt) => buurt.bouwjaren)
+    hasLabels.value = buurten.some((buurt) => buurt.labels)
     recordCache.clear()
     basisBuurten.value = buurten
 
@@ -335,9 +476,20 @@ onMounted(async () => {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).on('tileerror', () => { tileError.value = true }).addTo(map)
   visibleLayers = L.featureGroup().addTo(map)
+  clusterGroup = L.featureGroup().addTo(map)
   await loadData()
   // 'Zoek mijn buurt' op de homepage stuurt ?locatie=1 mee: de bezoeker heeft dan al
   // zelf op een knop geklikt, dus we vragen meteen om de locatie.
+  // De pagina 'Mijn woning' linkt met ?buurt=CODE naar een buurt.
+  const buurtcode = currentRoute.query.buurt
+  if (buurtcode && !loadError.value) {
+    router.replace({ query: {} })
+    const feature = features.value.buurt.find((item) => codeOf(item) === buurtcode)
+    if (feature) {
+      await nextTick()
+      selectArea(feature)
+    }
+  }
   if (currentRoute.query.locatie === '1') {
     router.replace({ query: {} })
     if (!loadError.value) locateMe()
@@ -358,10 +510,18 @@ watch(vergelijk, () => {
   updateSelection()
 })
 watch(selectedCode, updateSelection)
+watch(visibleClusters, showVisibleClusters)
+watch(selectedClusterId, updateClusterSelection)
+watch(showClusters, (aan) => {
+  if (aan) loadClusters()
+  else selectedClusterId.value = null
+  updateSelection()
+})
 onBeforeUnmount(() => {
   request.abort()
   cachedLayers.buurt.clear()
   cachedLayers.wijk.clear()
+  clusterLayers.clear()
   map?.remove()
 })
 </script>
@@ -430,6 +590,34 @@ onBeforeUnmount(() => {
       <button v-if="hasFilters" type="button" class="reset-filters" @click="resetFilters">Filters wissen</button>
     </div>
 
+    <div class="cluster-controls">
+      <label class="cluster-toggle">
+        <input v-model="showClusters" type="checkbox" :disabled="loading || loadError">
+        Woningclusters tonen
+        <small>groepen woningen met hetzelfde bouwjaar en type, ook over buurtgrenzen heen</small>
+      </label>
+      <template v-if="showClusters">
+        <label for="cluster-type">
+          Type woningen
+          <select id="cluster-type" v-model="clusterType">
+            <option value="">Alle types</option>
+            <option v-for="(label, key) in WONINGTYPES" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </label>
+        <label v-if="clustersHebbenLabels" for="cluster-label">
+          Energielabels
+          <select id="cluster-label" v-model="clusterLabel">
+            <option value="">Alle labels</option>
+            <option v-for="(groep, key) in LABELGROEPEN" :key="key" :value="key">{{ groep.label }}</option>
+          </select>
+        </label>
+        <label class="cluster-toggle">
+          <input v-model="alleenOverGrens" type="checkbox">
+          Alleen clusters over een buurtgrens
+        </label>
+      </template>
+    </div>
+
     <p v-if="loading" class="map-data-status" role="status">Kaart en kansen laden…</p>
     <div v-else-if="loadError" class="map-load-error" role="alert">
       De kaart of de kansgegevens konden niet worden geladen.
@@ -439,6 +627,15 @@ onBeforeUnmount(() => {
       {{ filtered.length }} {{ config.plural }} gevonden<template v-if="vergelijk">, vergeleken alsof ze allemaal voor {{ vergelijkLabel }} kiezen</template><template v-if="route"> waar {{ routeLabel(route).toLowerCase() }} de goedkoopste route is</template><template v-if="bouwperiode">{{ route || vergelijk ? ' en' : ' waar' }} de meeste woningen {{ bouwperiode === 'vanaf-1992' ? 'van 1992 of later' : periodeLabel(bouwperiode).toLowerCase() }} gebouwd zijn</template>
     </p>
     <p v-if="locationMessage" class="map-data-status" role="status">{{ locationMessage }}</p>
+    <p v-if="showClusters && clusterLoading" class="map-data-status" role="status">Woningclusters laden…</p>
+    <p v-else-if="showClusters && clusterError" class="map-load-error" role="alert">
+      De woningclusters konden niet worden geladen.
+      <button type="button" @click="loadClusters">Opnieuw proberen</button>
+    </p>
+    <p v-else-if="showClusters && clusterData" class="map-data-status" role="status">
+      {{ number.format(visibleClusters.length) }} woningclusters met samen {{ number.format(clusterWoningen) }} woningen.
+      Klik op een cluster voor details.
+    </p>
     <p v-if="vergelijk && !loading" class="route-note">
       Je ziet nu wat het kost als elke {{ config.singular }} voor {{ vergelijkLabel }} kiest, ook waar PBL een andere route goedkoper vindt.
       Zo vergelijk je {{ config.plural }} met dezelfde oplossing.
@@ -457,6 +654,13 @@ onBeforeUnmount(() => {
         <p v-if="tileError" class="map-error" role="status">
           De achtergrondkaart kan niet volledig worden geladen. De gebieden en zoekfunctie blijven beschikbaar.
         </p>
+        <ul v-if="showClusters" class="class-legend" aria-label="Legenda woningclusters">
+          <li v-for="(periode, index) in BOUWPERIODEN" :key="periode.key">
+            <i :style="{ background: PERIODE_KLEUREN[index] }" aria-hidden="true"></i>
+            Cluster {{ periode.label.toLowerCase() }}
+          </li>
+          <li><i class="legend-dashed" aria-hidden="true"></i> Stippellijn: appartementen</li>
+        </ul>
         <ul class="class-legend" aria-label="Legenda kansklassen">
           <li v-for="klasse in KLASSEN" :key="klasse.key">
             <i :style="{ background: klasse.color }" aria-hidden="true"></i>
@@ -487,7 +691,70 @@ onBeforeUnmount(() => {
     </div>
 
     <section class="area-advice" aria-live="polite" aria-atomic="true" aria-labelledby="advice-title">
-      <template v-if="selectedFeature">
+      <template v-if="selectedCluster">
+        <div class="advice-heading">
+          <div>
+            <h2 id="advice-title">{{ clusterTitel(selectedCluster) }}</h2>
+            <p class="sidebar-hint">
+              Woningcluster {{ selectedCluster.id }} · {{ selectedCluster.gemeente }} · BAG
+            </p>
+          </div>
+          <span class="class-badge" :style="{ background: clusterKleur(selectedCluster) }">
+            {{ selectedCluster.overBuurtgrenzen ? 'Over buurtgrenzen' : 'Binnen één buurt' }}
+          </span>
+        </div>
+        <div class="advice-stats">
+          <div><span>Woningen</span><strong>{{ number.format(selectedCluster.woningen) }}</strong></div>
+          <div><span>Bouwjaren (middelste 80%)</span><strong>{{ selectedCluster.jaarVan }}–{{ selectedCluster.jaarTot }}</strong></div>
+          <div><span>Mediaan bouwjaar</span><strong>{{ selectedCluster.mediaan }}</strong></div>
+          <div><span>In appartementencomplexen</span><strong>{{ percent(selectedCluster.appartementen / selectedCluster.woningen) }}</strong></div>
+        </div>
+        <div v-if="selectedClusterLabels" class="build-years">
+          <h3>Energielabels</h3>
+          <div class="build-year-bar" role="img" :aria-label="labelAria(selectedClusterLabels)">
+            <span v-for="label in LABELS" :key="label" :style="{ width: percent(selectedClusterLabels.aandelen[label]), background: LABEL_KLEUREN[label] }"></span>
+          </div>
+          <ul class="build-year-legend label-legend">
+            <li v-for="label in LABELS" :key="label">
+              <i :style="{ background: LABEL_KLEUREN[label] }" aria-hidden="true"></i>
+              <strong>{{ label }}</strong> {{ percent(selectedClusterLabels.aandelen[label]) }}
+            </li>
+          </ul>
+          <p class="sidebar-hint">
+            {{ number.format(selectedClusterLabels.metLabel) }} van de {{ number.format(selectedCluster.woningen) }} woningen
+            ({{ percent(selectedClusterLabels.dekking) }}) hebben een geregistreerd energielabel. {{ LABELGROEPEN[selectedClusterLabels.groep].label }}.
+          </p>
+        </div>
+        <div class="household">
+          <h3>Wat betekent dit vaak?</h3>
+          <ul class="cluster-aanpak">
+            <li v-for="punt in aanpakVoorCluster(selectedCluster)" :key="punt">{{ punt }}</li>
+          </ul>
+        </div>
+        <div class="household">
+          <h3>Ligt in deze buurten</h3>
+          <table class="horizon-table cluster-buurten">
+            <thead>
+              <tr><th scope="col">Buurt</th><th scope="col">Woningen in cluster</th><th scope="col">Kansklasse buurt</th><th scope="col">Goedkoopste route buurt</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in clusterBuurten" :key="item.code">
+                <td>
+                  <button v-if="item.feature" type="button" class="link-button" @click="openBuurt(item.feature)">{{ nameOf(item.feature) }}</button>
+                  <template v-else>{{ item.code }}</template>
+                </td>
+                <td>{{ number.format(item.aantal) }} ({{ percent(item.aantal / selectedCluster.woningen) }})</td>
+                <td>{{ klassen.get(item.record?.klasse ?? 'onbekend').label }}</td>
+                <td>{{ item.record ? routeLabel(routeVanGebied(item.record)) : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="sidebar-hint">
+            De kosten en routes van PBL gelden voor de hele buurt. Voor de woningen in deze cluster kan de aanpak goedkoper of duurder uitvallen.
+          </p>
+        </div>
+      </template>
+      <template v-else-if="selectedFeature">
         <div class="advice-heading">
           <div>
             <h2 id="advice-title">{{ nameOf(selectedFeature) }} · {{ selectedFeature.properties.gemeentenaam }}</h2>
@@ -551,6 +818,23 @@ onBeforeUnmount(() => {
             <p class="sidebar-hint">{{ number.format(profiel.totaal) }} woningen met een bekend bouwjaar in de BAG.</p>
           </div>
 
+          <div v-if="labels" class="build-years">
+            <h3>Energielabels van de woningen</h3>
+            <div class="build-year-bar" role="img" :aria-label="labelAria(labels)">
+              <span v-for="label in LABELS" :key="label" :style="{ width: percent(labels.aandelen[label]), background: LABEL_KLEUREN[label] }"></span>
+            </div>
+            <ul class="build-year-legend label-legend">
+              <li v-for="label in LABELS" :key="label">
+                <i :style="{ background: LABEL_KLEUREN[label] }" aria-hidden="true"></i>
+                <strong>{{ label }}</strong> {{ percent(labels.aandelen[label]) }}
+              </li>
+            </ul>
+            <p class="sidebar-hint">
+              {{ number.format(labels.metLabel) }} van de {{ number.format(selected.woningen) }} woningen ({{ percent(labels.dekking) }})
+              hebben een geregistreerd energielabel in EP-Online. Woningen zonder label zijn vaak ouder en niet verkocht of verhuurd sinds 2015.
+            </p>
+          </div>
+
           <div v-if="indicatie" class="household">
             <h3>Eerste inschatting voor een gemiddelde woning</h3>
             <div class="advice-stats">
@@ -583,7 +867,9 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </template>
-      <p v-else class="sidebar-hint">Selecteer een {{ config.singular }} op de kaart of in de lijst om het advies te zien.</p>
+      <p v-else class="sidebar-hint">
+        Selecteer een {{ config.singular }}<template v-if="showClusters"> of woningcluster</template> op de kaart of in de lijst om het advies te zien.
+      </p>
     </section>
 
     <section class="method" aria-labelledby="method-title">
@@ -612,6 +898,21 @@ onBeforeUnmount(() => {
         Met het filter <strong>Meeste woningen gebouwd</strong> zie je de {{ config.plural }} waar de meeste woningen uit één bouwperiode komen.
         Oudere woningen zijn vaak slechter geïsoleerd. Het bouwjaar telt niet mee in de kansscore, en de kosten blijven die van de hele {{ config.singular }}.
       </p>
+      <h3>Woningclusters</h3>
+      <p>
+        Een CBS-buurt bestaat vaak uit delen die heel verschillend zijn: een straat met jaren-70-woningen naast een
+        nieuwbouwwijk van rond 2000. Zo'n deel vraagt een eigen aanpak. Met <strong>Woningclusters tonen</strong> zie je
+        groepen woningen die dicht bij elkaar liggen, ongeveer even oud zijn en van hetzelfde type zijn (grondgebonden
+        of appartementen), ook als ze over een buurtgrens heen liggen.
+      </p>
+      <p>
+        We leggen een raster van vakjes van 100 bij 100 meter over Zeeland. Aangrenzende vakjes met hetzelfde type en
+        een bouwjaar dat weinig verschilt vormen samen een cluster. Vakjes met woningen uit heel verschillende jaren tellen
+        niet mee, en clusters met minder dan 30 woningen laten we weg. Een woning in een pand met 4 of meer woningen telt
+        als appartement. Per cluster zie je ook de energielabels uit EP-Online, en je kunt filteren op clusters met
+        vooral slechte of juist goede labels. Eigendom (koop, huur, corporatie) zit er nog niet in: dat is niet per woning
+        als open data beschikbaar.
+      </p>
       <h3>Wat betekenen de kleuren?</h3>
       <ul class="method-classes">
         <li v-for="klasse in KLASSEN" :key="klasse.key">
@@ -634,6 +935,7 @@ onBeforeUnmount(() => {
         Bron kosten en woningen: <a href="https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026">PBL Startanalyse aardgasvrije buurten 2026</a> (CC BY 4.0).
         Grenzen: <a href="https://api.pdok.nl/cbs/wijken-en-buurten-2026/ogc/v1">CBS Wijk- en Buurtkaart 2026 via PDOK</a>.
         Bouwjaren: <a href="https://api.pdok.nl/kadaster/bag/ogc/v2">Basisregistratie Adressen en Gebouwen (BAG) van het Kadaster via PDOK</a>.
+        <template v-if="hasLabels">Energielabels: <a href="https://www.ep-online.nl">EP-Online van RVO</a>.</template>
       </p>
     </section>
   </section>
