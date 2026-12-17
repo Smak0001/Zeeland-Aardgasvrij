@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
-import { KLASSEN, aggregeerWijken, beoordeel } from '../src/domain/opportunities.js'
+import { aggregeerWijken, beoordeel } from '../src/domain/services/kansberekening.js'
+import { KLASSE_KLEUREN } from '../src/ui/kleuren.js'
 
 // Maakt een kleine, statische kaart van de Zeeuwse wijken voor de homepage, gekleurd
 // per kansklasse. De homepage hoeft zo niet de grote kaartbestanden te laden.
@@ -10,7 +11,6 @@ const { buurten } = JSON.parse(await readFile(new URL('zeeland-kansen.json', dat
 
 const records = aggregeerWijken(buurten)
 const scores = beoordeel(records)
-const colors = new Map(KLASSEN.map(({ key, color }) => [key, color]))
 
 // Eenvoudige projectie: lengtegraden krimpen met de cosinus van de breedtegraad.
 let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -42,7 +42,7 @@ function ringPath(ring) {
 const paths = wijken.features.map(({ id, geometry }) => {
   const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates
   const d = polygons.flatMap((polygon) => polygon.map(ringPath)).join('')
-  const color = colors.get(scores.get(id)?.klasse ?? 'onbekend')
+  const color = KLASSE_KLEUREN[scores.get(id)?.klasse ?? 'onbekend']
   return d ? `<path fill="${color}" d="${d}"/>` : ''
 })
 

@@ -2,19 +2,20 @@
 // Mijn woning: een adres zoeken en alles tonen wat we over de woning en de buurt weten.
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BOUWPERIODEN, KLASSE_PER_KEY, VARIANTEN } from '../../domain/opportunities.js'
-import { LABEL_KLEUREN } from '../../domain/energielabels.js'
-import { clusterTitel } from '../../domain/clusters.js'
+import { BOUWPERIODEN } from '../../domain/model/bouwperioden.js'
+import { KLASSE_PER_KEY } from '../../domain/model/kansklassen.js'
+import { VARIANTEN } from '../../domain/model/routes.js'
+import { clusterTitel } from '../../domain/services/clusters.js'
 import { useWoning } from '../../application/useWoning.js'
 import { useAdresZoeken } from '../../application/useAdresZoeken.js'
-import { L, maakKaart, naarLatLng, puntMarker } from '../../infrastructure/kaart.js'
-import { euro, number } from '../format.js'
-import { tekstOpLabel } from '../kleuren.js'
+import { L, maakKaart, naarLatLng, puntMarker } from '../kaart/leaflet.js'
+import { euro, getal } from '../format.js'
+import { KLASSE_KLEUREN, LABEL_KLEUREN, tekstOpLabel } from '../kleuren.js'
 import Rekenhulp from '../components/Rekenhulp.vue'
 
-const currentRoute = useRoute()
+const huidigeRoute = useRoute()
 const router = useRouter()
-const mapElement = ref(null)
+const kaartElement = ref(null)
 
 const woning = useWoning()
 const { adres, gebouw, label, buurt, cluster, laden, fout } = woning
@@ -25,7 +26,7 @@ const { zoekterm, suggesties, actief, zoeken, kies, onKey } = useAdresZoeken({
   onKies: (suggestie) => router.replace({ query: { adres: suggestie.id } }),
 })
 
-let map
+let leafletKaart
 let kaartLagen
 
 async function laadWoning(id) {
@@ -37,15 +38,15 @@ async function laadWoning(id) {
 }
 
 function tekenKaart() {
-  if (!mapElement.value || !adres.value?.positie) return
+  if (!kaartElement.value || !adres.value?.positie) return
   // Na een nieuwe zoekopdracht is het kaartvak opnieuw gemaakt; dan ook een nieuwe kaart.
-  if (map && map.getContainer() !== mapElement.value) {
-    map.remove()
-    map = null
+  if (leafletKaart && leafletKaart.getContainer() !== kaartElement.value) {
+    leafletKaart.remove()
+    leafletKaart = null
   }
-  if (!map) {
-    map = maakKaart(mapElement.value)
-    kaartLagen = L.featureGroup().addTo(map)
+  if (!leafletKaart) {
+    leafletKaart = maakKaart(kaartElement.value)
+    kaartLagen = L.featureGroup().addTo(leafletKaart)
   }
   kaartLagen.clearLayers()
   if (cluster.value) {
@@ -58,21 +59,21 @@ function tekenKaart() {
   }
   const [lon, lat] = adres.value.positie
   puntMarker([lat, lon], { radius: 6 }).bindTooltip(adres.value.weergavenaam).addTo(kaartLagen)
-  map.setView([lat, lon], 17)
-  map.invalidateSize()
+  leafletKaart.setView([lat, lon], 17)
+  leafletKaart.invalidateSize()
 }
 
-watch(() => currentRoute.query.adres, (id) => { if (id) laadWoning(String(id)) }, { immediate: true })
-onBeforeUnmount(() => map?.remove())
+watch(() => huidigeRoute.query.adres, (id) => { if (id) laadWoning(String(id)) }, { immediate: true })
+onBeforeUnmount(() => leafletKaart?.remove())
 </script>
 
 <template>
-  <section class="map-page woning-page" aria-labelledby="woning-title">
-    <div class="map-heading">
+  <section class="leafletKaart-page woning-page" aria-labelledby="woning-title">
+    <div class="leafletKaart-heading">
       <div>
         <p class="eyebrow">Aardgasvrij Zeeland</p>
         <h1 id="woning-title">Mijn woning</h1>
-        <p class="map-description">
+        <p class="leafletKaart-description">
           Vul een Zeeuws adres in en zie het bouwjaar en energielabel van de woning, en wat de buurt betekent om van het aardgas af te gaan.
         </p>
       </div>
@@ -111,8 +112,8 @@ onBeforeUnmount(() => map?.remove())
       </p>
     </div>
 
-    <p v-if="laden" class="map-data-status" role="status">Gegevens van de woning ophalen…</p>
-    <p v-if="fout" class="map-load-error" role="alert">{{ fout }}</p>
+    <p v-if="laden" class="leafletKaart-data-status" role="status">Gegevens van de woning ophalen…</p>
+    <p v-if="fout" class="leafletKaart-load-error" role="alert">{{ fout }}</p>
 
     <template v-if="adres && !laden">
       <section class="area-advice woning-resultaat" aria-labelledby="adres-titel">
@@ -131,7 +132,7 @@ onBeforeUnmount(() => map?.remove())
         </div>
 
         <div class="woning-grid">
-          <div ref="mapElement" class="woning-kaart" role="region" aria-label="Kaart met het pand"></div>
+          <div ref="kaartElement" class="woning-kaart" role="region" aria-label="Kaart met het pand"></div>
           <div class="advice-stats woning-stats">
             <div>
               <span>Bouwjaar</span>
@@ -147,11 +148,11 @@ onBeforeUnmount(() => map?.remove())
             <div>
               <span>Type</span>
               <strong>{{ gebouw ? (appartement ? 'Appartement' : 'Grondgebonden') : 'Onbekend' }}</strong>
-              <small v-if="gebouw?.adressenInPand">{{ gebouw.adressenInPand === 1 ? '1 adres in het pand' : `${number.format(gebouw.adressenInPand)} adressen in het pand` }}</small>
+              <small v-if="gebouw?.adressenInPand">{{ gebouw.adressenInPand === 1 ? '1 adres in het pand' : `${getal.format(gebouw.adressenInPand)} adressen in het pand` }}</small>
             </div>
             <div>
               <span>Oppervlakte</span>
-              <strong>{{ gebouw?.oppervlakte ? `${number.format(gebouw.oppervlakte)} m²` : 'Onbekend' }}</strong>
+              <strong>{{ gebouw?.oppervlakte ? `${getal.format(gebouw.oppervlakte)} m²` : 'Onbekend' }}</strong>
               <small>gebruiksoppervlakte volgens de BAG</small>
             </div>
           </div>
@@ -176,13 +177,13 @@ onBeforeUnmount(() => map?.remove())
             <h2 id="buurt-titel">De buurt: {{ buurt.naam }}</h2>
             <p class="sidebar-hint">PBL Startanalyse 2026 · gemiddelden voor de hele buurt</p>
           </div>
-          <span class="class-badge" :style="{ background: KLASSE_PER_KEY.get(buurt.klasse).color }">{{ KLASSE_PER_KEY.get(buurt.klasse).label }}</span>
+          <span class="class-badge" :style="{ background: KLASSE_KLEUREN[buurt.klasse] }">{{ KLASSE_PER_KEY.get(buurt.klasse).label }}</span>
         </div>
         <div v-if="buurt.kansScore != null" class="advice-stats">
           <div><span>Kansscore</span><strong>{{ Math.round(buurt.kansScore * 100) }} / 100</strong></div>
           <div><span>Goedkoopste route</span><strong>{{ buurtRoute ?? 'Onbekend' }}</strong></div>
           <div><span>Extra kosten per woning per jaar</span><strong>{{ euro.format(buurt.kosten) }}</strong></div>
-          <div><span>Woningen in de buurt</span><strong>{{ number.format(buurt.woningen) }}</strong></div>
+          <div><span>Woningen in de buurt</span><strong>{{ getal.format(buurt.woningen) }}</strong></div>
         </div>
         <p v-else class="sidebar-hint">Voor deze buurt is geen kansscore: er zijn geen PBL-kosten of minder dan 10 woningen.</p>
         <p v-if="buurt.variant" class="advice-text">
@@ -199,7 +200,7 @@ onBeforeUnmount(() => map?.remove())
         <div class="advice-heading">
           <div>
             <h2 id="cluster-titel">Woningcluster: {{ clusterTitel(cluster) }}</h2>
-            <p class="sidebar-hint">De woning ligt in een groep van {{ number.format(cluster.woningen) }} woningen die ongeveer even oud en van hetzelfde type zijn.</p>
+            <p class="sidebar-hint">De woning ligt in een groep van {{ getal.format(cluster.woningen) }} woningen die ongeveer even oud en van hetzelfde type zijn.</p>
           </div>
         </div>
         <p class="advice-text">

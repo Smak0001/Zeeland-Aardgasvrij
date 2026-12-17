@@ -1,7 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { findAreaAt } from '../../src/domain/neighborhoods.js'
-import { bouwperiodeVanJaar } from '../../src/domain/opportunities.js'
+import { APPARTEMENT_VANAF } from '../../src/domain/model/woningtypes.js'
+import { leesBuurtgrenzen } from './grenzen.mjs'
+import { gebiedOpLocatie } from '../../src/domain/services/gebieden.js'
+import { bouwperiodeVanJaar } from '../../src/domain/model/bouwperioden.js'
 
 // Leest de woningen uit de BAG-tegels die `npm run data:bouwjaren` in data/bag/ bewaart,
 // met bouwjaar, pand en buurt. Gedeeld door de scripts voor clusters en energielabels.
@@ -14,7 +16,7 @@ export const BESTAANDE_STATUSSEN = new Set([
   'Verblijfsobject buiten gebruik',
 ])
 
-export async function leesBagWoningen({ appartementVanaf = 4 } = {}) {
+export async function leesBagWoningen({ appartementVanaf = APPARTEMENT_VANAF } = {}) {
   if (!existsSync(cacheDirectory)) throw new Error('Geen BAG-tegels gevonden. Draai eerst npm run data:bouwjaren.')
   const files = await readdir(cacheDirectory)
   const read = async (prefix) => (await Promise.all(files.filter((name) => name.startsWith(`${prefix}-`))
@@ -31,7 +33,7 @@ export async function leesBagWoningen({ appartementVanaf = 4 } = {}) {
     for (const id of pandIds) woningenPerPand.set(id, (woningenPerPand.get(id) ?? 0) + 1)
   }
 
-  const buurtData = JSON.parse(await readFile(new URL('../../public/data/zeeland-buurten-2026.geojson', import.meta.url), 'utf8'))
+  const buurtData = await leesBuurtgrenzen()
   const boxes = buurtData.features.map((feature) => {
     const box = [Infinity, Infinity, -Infinity, -Infinity]
     for (const polygon of feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates) {
@@ -52,7 +54,7 @@ export async function leesBagWoningen({ appartementVanaf = 4 } = {}) {
       positie: [x, y],
       bouwjaar: jaren.length ? Math.min(...jaren) : null,
       appartement: pandIds.some((id) => woningenPerPand.get(id) >= appartementVanaf),
-      buurt: findAreaAt(candidates, x, y)?.properties.buurtcode ?? null,
+      buurt: gebiedOpLocatie(candidates, x, y)?.properties.buurtcode ?? null,
     }
   })
   return { woningen, buurten: buurtData.features, panden: bouwjaren.size }

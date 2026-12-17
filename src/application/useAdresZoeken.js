@@ -1,13 +1,14 @@
 // Adressuggesties terwijl je typt, met toetsenbordbediening voor de keuzelijst.
 import { onScopeDispose, ref, watch } from 'vue'
-import { zoekSuggesties as standaardZoekSuggesties } from '../infrastructure/pdok.js'
+import { gebruikBronnen } from './gebruikBronnen.js'
 
 const MIN_TEKENS = 3
 const PAUZE = 250 // ms, zodat we niet bij elke letter zoeken
 
 // huidigAdres: functie die de naam van het getoonde adres geeft; daarvoor zoeken we niet opnieuw.
 // onKies: wordt aangeroepen met de gekozen suggestie.
-export function useAdresZoeken({ huidigAdres = () => null, onKies, zoekSuggesties = standaardZoekSuggesties } = {}) {
+// zoekSuggesties: uit de poort (poorten.js), tenzij een test er zelf een meegeeft.
+export function useAdresZoeken({ huidigAdres = () => null, onKies, zoekSuggesties = gebruikBronnen().zoekSuggesties } = {}) {
   const zoekterm = ref('')
   const suggesties = ref([])
   const actief = ref(-1)

@@ -2,8 +2,8 @@
 // betaalt? Belangrijk verschil met een vaste 'jaarlast': een lening stopt na de looptijd.
 // Daarna houd je de lagere energierekening en betaal je niets meer af.
 // Alles in dit bestand is pure rekenlogica, zodat het los te testen is.
-import { labelVan } from './energielabels.js'
-import { AANNAMES } from './opportunities.js'
+import { AANNAMES } from '../model/aannames.js'
+import { labelVan } from '../model/energielabels.js'
 
 // Aannames van het team, geen PBL-cijfers. Ze staan ook op de pagina en zijn daar aan te passen
 // waar het om het eigen huis gaat (verbruik, investering, subsidie, lening).

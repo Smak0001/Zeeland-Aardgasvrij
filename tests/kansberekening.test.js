@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import {
-  BOUWPERIODEN, aggregeerWijken, beoordeel, bewonersIndicatie, bouwjaarProfiel, bouwperiodeVanJaar, klasseVan, metRoute,
-  percentielRangen, routeVan, routeVanGebied, strategieVan, voegBouwjarenToe, zeelandCijfers,
-} from '../src/domain/opportunities.js'
+import { BOUWPERIODEN, bouwperiodeVanJaar } from '../src/domain/model/bouwperioden.js'
+import { klasseVan } from '../src/domain/model/kansklassen.js'
+import { routeVan, routeVanGebied, strategieVan } from '../src/domain/model/routes.js'
+import { bewonersIndicatie } from '../src/domain/services/bewonersindicatie.js'
+import { bouwjaarProfiel, voegBouwjarenToe } from '../src/domain/services/bouwjaren.js'
+import { aggregeerWijken, beoordeel, metRoute, percentielRangen, zeelandCijfers } from '../src/domain/services/kansberekening.js'
 
 const kansen = JSON.parse(readFileSync(new URL('../public/data/zeeland-kansen.json', import.meta.url)))
 const kaart = JSON.parse(readFileSync(new URL('../public/data/zeeland-buurten-2026.geojson', import.meta.url)))

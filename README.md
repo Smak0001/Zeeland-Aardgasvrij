@@ -107,65 +107,109 @@ grenzen en kansgegevens staan in het project zelf.
 
 ## Projectstructuur
 
-De code volgt clean architecture: vier lagen, en afhankelijkheden wijzen alleen naar binnen.
-`tests/architectuur.test.js` controleert dat.
+De code volgt clean architecture volgens het **onion-model**: het domein zit in het midden,
+daaromheen de use-cases, en buitenom de UI en de infrastructuur. Afhankelijkheden wijzen
+alleen naar binnen. `tests/architectuur.test.js` controleert dat bij elke `npm test`.
 
 ```
-ui  ──►  application  ──►  domain
-              │               ▲
-              └──►  infrastructure
+┌─────────────────────────────────────────────────────────────────┐
+│  ui (Vue, Leaflet)                       infrastructure (data,  │  buitenste ring
+│                                          PDOK, BAG, locatie)    │
+│   ┌─────────────────────────────────────────────────────────┐   │
+│   │  application: use-cases en de poort (poorten.js)        │   │
+│   │   ┌─────────────────────────────────────────────────┐   │   │
+│   │   │  domain/services: berekeningen                  │   │   │
+│   │   │   ┌─────────────────────────────────────────┐   │   │   │
+│   │   │   │  domain/model: begrippen en constanten  │   │   │   │
+│   │   │   └─────────────────────────────────────────┘   │   │   │
+│   │   └─────────────────────────────────────────────────┘   │   │
+│   └─────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+                 main.js koppelt de ringen aan elkaar
 ```
 
-| Laag | Mag importeren uit | Inhoud |
-| --- | --- | --- |
-| `src/domain/` | alleen `domain` | Pure rekenlogica zonder Vue, Leaflet of netwerk. Werkt ook in Node (scripts en tests). |
-| `src/infrastructure/` | alleen `infrastructure` | De buitenwereld: sitedata ophalen, PDOK en BAG, geolocatie en Leaflet. |
-| `src/application/` | `domain`, `infrastructure` | Composables met de toestand en use-cases van een pagina. Geen DOM of Leaflet; bronnen zijn te vervangen via parameters. |
-| `src/ui/` | alles | Vue-pagina's, componenten, opmaak en de kaartlagen. |
+| Ring | Map | Mag importeren uit | Inhoud |
+| --- | --- | --- | --- |
+| Domain Model | `src/domain/model/` | alleen `domain/model` | Begrippen en vaste waarden: routes en varianten, kansklassen, bouwperioden, energielabels, gebiedsniveaus, woningtypes en de aangenomen energieprijzen. |
+| Domain Services | `src/domain/services/` | `domain` | Pure berekeningen: kansscore, wijken optellen, bouwjaren, labels, clusters, aanpak per woning, rekenhulp en geometrie. |
+| Application | `src/application/` | `domain`, `application` | Use-cases en de toestand van een pagina (composables). `poorten.js` beschrijft wat de use-cases van buiten nodig hebben; de laag weet niet hoe dat wordt opgehaald. |
+| Infrastructure | `src/infrastructure/` | `application`, `domain` | Adapters die de poort invullen: databestanden van de site, PDOK en BAG, locatie van de browser (`bronnen.js` bundelt ze). |
+| UI | `src/ui/`, `App.vue`, `router.js` | `application`, `domain` | Vue-pagina's, componenten, opmaak, en Leaflet voor de kaarten. |
+| Composition root | `src/main.js` | alles | Maakt de adapters en geeft ze met `provide` aan de app; de composables halen ze op met `gebruikBronnen()`. |
+
+Verdere regels die de test bewaakt:
+
+- UI en infrastructuur kennen elkaar niet: de UI haalt alles via de application-laag op.
+- Het domein gebruikt geen enkele bibliotheek, de application-laag alleen Vue (voor `ref` en `computed`),
+  de infrastructuur geen UI-bibliotheek.
+- Alleen de buitenste ring spreekt de browser of het netwerk aan (`fetch`, `navigator`, `document`, `import.meta.env`).
+- De infrastructuur vult de hele poort in, en de use-cases werken met elke adapter die dat doet.
+  De test geeft ze zelf een adapter die de bestanden van schijf leest.
+
+Afspraken in de code:
+
+- **Eén taal.** Namen in de code zijn Nederlands, net als de begrippen in het domein (buurt, kansscore,
+  route). Technische begrippen blijven zoals ze heten: `feature` en `properties` (GeoJSON), `key` en
+  `label`, en de HTML-id's en CSS-klassen.
+- **Geen opmaak in het domein.** Kleuren staan in `src/ui/kleuren.js`; het domein beschrijft alleen
+  wat iets betekent.
+- **Getallen op één plek.** Grenzen en instellingen (zoals `GRENS_KANSRIJK`, `APPARTEMENT_VANAF` en
+  `CLUSTER_INSTELLINGEN`) staan als constante in het domein; de uitleg op de site leest ze daar uit.
 
 | Pad | Inhoud |
 | --- | --- |
-| `src/domain/opportunities.js` | De kansberekening: scores, klassen, routes, wijkcijfers en bewonersindicatie |
-| `src/domain/neighborhoods.js` | Niveaus (buurt/wijk), zoeken, filteren en het gebied bij een locatie |
-| `src/domain/clusters.js` | Woningclusters maken uit BAG-woningen: raster, groeien, randen en aanpak |
-| `src/domain/energielabels.js` | Energielabels tellen en groeperen |
-| `src/domain/woning.js`, `src/domain/rekenhulp.js` | Aanpak per woning; besparing per maatregel en zelf betalen of lenen |
-| `src/domain/geometrie.js` | Punt-in-polygoon, gedeeld door buurten en clusters |
-| `src/infrastructure/siteData.js` | De bestanden in `public/data` ophalen (gecachet) en controleren |
-| `src/infrastructure/pdok.js` | Adres zoeken (PDOK Locatieserver) en BAG-gegevens ophalen en omzetten |
-| `src/infrastructure/kaart.js`, `geolocatie.js`, `http.js` | Leaflet-basiskaart, locatie van de bezoeker, JSON ophalen |
+| `src/domain/model/routes.js` | Strategieën en varianten van PBL, de routes (warmtenet, all-electric, hybride) en welke route bij een gebied hoort |
+| `src/domain/model/kansklassen.js` | Kansklassen, gewichten en drempels van de kansscore |
+| `src/domain/model/bouwperioden.js`, `energielabels.js`, `gebieden.js`, `woningtypes.js`, `aannames.js` | Bouwperioden, labels, buurt/wijk, woningtypes en energieprijzen |
+| `src/domain/services/kansberekening.js` | Scores, klassen, vergelijken per route, wijken optellen en kerncijfers |
+| `src/domain/services/bewonersindicatie.js` | Eerste inschatting van de energierekening voor een gemiddelde woning |
+| `src/domain/services/bouwjaren.js`, `labeltelling.js` | Bouwjaren en energielabels per gebied tellen en samenvatten |
+| `src/domain/services/gebieden.js`, `geometrie.js` | Zoeken, filteren, het gebied bij een locatie en punt-in-polygoon |
+| `src/domain/services/clusters.js` | Woningclusters maken uit BAG-woningen: raster, groeien, randen en aanpak |
+| `src/domain/services/woning.js`, `rekenhulp.js` | Aanpak per woning; besparing per maatregel en zelf betalen of lenen |
+| `src/application/poorten.js` | De poort: welke functies de use-cases van buiten nodig hebben |
+| `src/application/gebruikBronnen.js` | Haalt in een composable de bronnen op die `main.js` heeft gegeven |
+| `src/application/kansenData.js` | Sitedata via de poort ophalen en samenvoegen met de rekenlogica |
 | `src/application/useKansenkaart.js`, `useWoningclusters.js` | Toestand van de kansenkaart: filters, ranglijst, selectie, clusters, locatie |
 | `src/application/useWoning.js`, `useAdresZoeken.js` | Mijn woning: adres zoeken en alles over één adres ophalen |
-| `src/application/kansenData.js` | Sitedata ophalen en samenvoegen met de rekenlogica |
-| `src/ui/views/` | De pagina's: homepage, kansenkaart en Mijn woning |
+| `src/application/useHomepage.js` | Kerncijfers van Zeeland en de mini-kaart voor de homepage |
+| `src/infrastructure/bronnen.js` | Bundelt de adapters tot één object dat de poort invult |
+| `src/infrastructure/siteData.js` | De bestanden in `public/data` ophalen (gecachet) en controleren |
+| `src/infrastructure/pdok.js` | Adres zoeken (PDOK Locatieserver) en BAG-gegevens ophalen en omzetten |
+| `src/infrastructure/geolocatie.js`, `http.js` | Locatie van de bezoeker, JSON ophalen |
+| `src/ui/views/` | De pagina's: `HomePagina.vue`, `KansenkaartPagina.vue` en `WoningPagina.vue` |
 | `src/ui/components/` | Onderdelen van de pagina's, zoals filters, ranglijst, details en de rekenhulp |
-| `src/ui/kaart/useKansenkaartLagen.js` | De Leaflet-lagen die de toestand van de kansenkaart volgen |
-| `src/ui/format.js`, `src/ui/kleuren.js` | Getallen en bedragen weergeven; kleuren die alleen voor de weergave zijn |
-| `src/App.vue`, `src/router.js`, `src/main.js` | Paginaopbouw, routes en opstart |
+| `src/ui/kaart/leaflet.js`, `useKansenkaartLagen.js` | Leaflet-basiskaart en de lagen die de toestand van de kansenkaart volgen |
+| `src/ui/format.js`, `src/ui/kleuren.js` | Getallen en bedragen weergeven; alle kleuren (kansklassen, energielabels, routes, bouwperioden) |
+| `src/App.vue`, `src/router.js` | Paginaopbouw en routes |
+| `src/main.js` | Opstart en composition root |
 | `src/assets/main.css` | Styling, ook voor mobiel |
 | `public/data/` | Grenzen (GeoJSON), kansgegevens (JSON) en de mini-kaart (SVG) |
-| `scripts/` | Scripts die de data ophalen en omzetten |
-| `tests/` | Tests voor de berekening en de data |
+| `scripts/` | Scripts die de data ophalen en omzetten; ze rekenen met dezelfde `src/domain` als de site. `scripts/lib/grenzen.mjs` vereenvoudigt de grenzen voor de site |
+| `tests/` | Tests voor de berekening, de data, de use-cases (`application.test.js`) en de architectuur. `tests/helpers/bestandsBronnen.js` is een adapter die de databestanden van schijf leest |
 | `docs/BEREKENING.md` | Technische uitleg van de berekening |
 
 ## Data verversen
 
 | Commando | Wat het doet |
 | --- | --- |
-| `npm run data:update` | Haalt de CBS-grenzen van buurten en wijken op via PDOK |
+| `npm run data:alles` | Draait alle stappen hieronder in de goede volgorde |
+| `npm run data:update` | Haalt de CBS-grenzen van buurten en wijken op via PDOK. De volledige grenzen komen in `data/cbs/` (niet in git) voor de scripts; de site krijgt een vereenvoudigde versie in `public/data/` (ruim 80% kleiner, afwijking hooguit 5 meter) |
+| `npm run data:vereenvoudig` | Maakt alleen de vereenvoudigde grenzen opnieuw uit `data/cbs/`, bijvoorbeeld na het aanpassen van de tolerantie in `scripts/lib/grenzen.mjs` |
 | `npm run data:kansen` | Haalt de PBL-bestanden op (een ZIP per gemeente, in `data/startanalyse/2026/`, niet in git) en schrijft `public/data/zeeland-kansen.json`; met `-- --vernieuw` worden de ZIP's opnieuw gedownload. Heeft `unzip` nodig |
-| `npm run data:bouwjaren` | Haalt woningen en panden uit de BAG op (tegels in `data/bag/`, niet in git), telt per buurt de woningen per bouwperiode en schrijft `public/data/zeeland-bouwjaren.json`; met `-- --vernieuw` opnieuw downloaden. Gebruikt de buurtgrenzen, dus draai eerst `data:update` |
+| `npm run data:bouwjaren` | Haalt woningen en panden uit de BAG op (tegels in `data/bag/`, niet in git), telt per buurt de woningen per bouwperiode en schrijft `public/data/zeeland-bouwjaren.json`; met `-- --vernieuw` opnieuw downloaden. Gebruikt de volledige buurtgrenzen uit `data/cbs/`, dus draai eerst `data:update` |
 | `npm run data:energielabels` | Downloadt het totaalbestand van EP-Online (RVO, ongeveer 240 MB, in `data/ep-online/`, niet in git) en telt per buurt de energielabels van de woningen in `public/data/zeeland-energielabels.json`; het label per woning komt per gemeente in `public/data/energielabels/` voor de pagina Mijn woning. Heeft een API-sleutel nodig in `.env` (zie `.env.example`) en de BAG-tegels van `data:bouwjaren` |
 | `npm run data:clusters` | Maakt de woningclusters uit de BAG-tegels in `data/bag/` en schrijft `public/data/zeeland-clusters.json`. Draai eerst `data:bouwjaren` |
 | `npm run data:preview` | Tekent de mini-kaart voor de homepage opnieuw (`public/data/zeeland-kansen-preview.svg`) |
 
-Voer ze in deze volgorde uit. Een gewone build en de GitHub-controles gebruiken de
-opgeslagen bestanden en hebben geen internet nodig.
+Voer ze in deze volgorde uit, of gebruik `npm run data:alles`. Een gewone build en de
+GitHub-controles gebruiken de opgeslagen bestanden en hebben geen internet nodig.
 
 ## Tests en controles
 
 ```sh
-npm test
+npm test        # rekenlogica, data, use-cases en architectuur
+npm run lint    # ESLint, ook voor de Vue-templates
 npm run build
 npm run preview
 ```
@@ -173,9 +217,12 @@ npm run preview
 De workflow `.github/workflows/ci.yml` draait bij iedere push en pull request, en is ook
 handmatig te starten via **Actions → Applicatie controleren**. Hij:
 
-- draait de tests (berekening, zoeken en filteren, en of elke buurt op de kaart kansgegevens heeft);
+- draait de tests (berekening, zoeken en filteren, de use-cases, de architectuur en of elke buurt op de kaart kansgegevens heeft);
+- controleert de code met ESLint;
 - maakt de productiebuild en controleert of alle databestanden in `dist/data/` staan;
 - controleert of de ontwikkelserver start.
+
+Alle tekstbestanden hebben LF-regeleindes, ook op Windows; dat regelt `.gitattributes`.
 
 ## Gebruikte techniek
 

@@ -1,7 +1,7 @@
 // Profielen uit het domein omzetten naar de items van <Verdeling>.
-import { BOUWPERIODEN } from '../domain/opportunities.js'
-import { LABELS, LABEL_KLEUREN } from '../domain/energielabels.js'
-import { PERIODE_KLEUREN } from './kleuren.js'
+import { BOUWPERIODEN } from '../domain/model/bouwperioden.js'
+import { LABELS } from '../domain/model/energielabels.js'
+import { LABEL_KLEUREN, PERIODE_KLEUREN } from './kleuren.js'
 
 export function bouwjaarItems(profiel) {
   return BOUWPERIODEN.map((periode, index) => ({

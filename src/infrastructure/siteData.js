@@ -1,7 +1,7 @@
 // De databestanden van de site zelf (public/data). Elk bestand wordt één keer opgehaald
 // en gedeeld tussen pagina's; mislukt het, dan proberen we het de volgende keer opnieuw.
 // Hier wordt ook gecontroleerd of een bestand de vorm heeft die de rest verwacht.
-import { fetchJson } from './http.js'
+import { haalJson } from './http.js'
 
 const cache = new Map()
 
@@ -11,7 +11,7 @@ export function dataUrl(bestand) {
 
 function laad(bestand) {
   if (!cache.has(bestand)) {
-    cache.set(bestand, fetchJson(dataUrl(bestand)).catch((error) => {
+    cache.set(bestand, haalJson(dataUrl(bestand)).catch((error) => {
       cache.delete(bestand)
       throw error
     }))
@@ -59,4 +59,7 @@ export function laadLabelsVanGemeente(gemeentecode) {
   return laad(`energielabels/${gemeentecode}.json`)
 }
 
-export const PREVIEW_KAART = dataUrl('zeeland-kansen-preview.svg')
+// De mini-kaart van de homepage, getekend door scripts/build-preview-map.mjs.
+export function kaartvoorbeeldUrl() {
+  return dataUrl('zeeland-kansen-preview.svg')
+}

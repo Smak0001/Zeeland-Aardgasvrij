@@ -1,22 +1,13 @@
 // Alles over één woning wat je kunt afleiden zonder iets op te halen: type, cluster en aanpak.
 // Het ophalen zelf (PDOK, BAG) staat in infrastructure/pdok.js.
+import { bouwperiodeVanJaar } from '../model/bouwperioden.js'
+import { labelVan } from '../model/energielabels.js'
 import { aanpakVoorCluster } from './clusters.js'
-import { labelVan } from './energielabels.js'
 import { puntInRingen } from './geometrie.js'
-import { bouwperiodeVanJaar } from './opportunities.js'
-
-export { puntInRingen }
-
-// Vanaf zoveel adressen in één pand spreken we van een appartementencomplex, net als bij de clusters.
-export const APPARTEMENT_VANAF = 4
 
 export function clusterVanPunt(positie, clusters) {
   if (!positie) return null
   return clusters?.find((cluster) => puntInRingen(positie, cluster.ringen)) ?? null
-}
-
-export function isAppartement(aantalAdressenInPand) {
-  return aantalAdressenInPand >= APPARTEMENT_VANAF
 }
 
 // Wat bouwjaar, label en type vaak betekenen. Het label zegt meer dan het bouwjaar, want

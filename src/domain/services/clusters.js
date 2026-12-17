@@ -7,8 +7,9 @@
 // mediane bouwjaar en het type, en laten vanuit de vakjes met de meeste woningen een
 // cluster groeien over aangrenzende vakjes die erop lijken.
 // Alles in dit bestand is pure rekenlogica, zodat het los te testen is.
-import { labelProfiel, labelsUitArray } from './energielabels.js'
-import { bouwperiodeVanJaar } from './opportunities.js'
+import { bouwperiodeVanJaar } from '../model/bouwperioden.js'
+import { APPARTEMENT_VANAF, WONINGTYPES } from '../model/woningtypes.js'
+import { labelProfiel, labelsUitArray } from './labeltelling.js'
 
 export const CLUSTER_INSTELLINGEN = {
   vakje: 100, // meter
@@ -16,17 +17,14 @@ export const CLUSTER_INSTELLINGEN = {
   maxSpreidingJaren: 15, // verschil tussen oudste en jongste vakje in één cluster
   maxSpreidingCluster: 20, // jaren tussen 10e en 90e percentiel van de woningen; daarboven is het gemengd
   minWoningen: 30, // kleinere clusters laten we weg
-  appartementVanaf: 4, // een pand met zoveel woningen of meer telt als appartementencomplex
-}
-
-export const WONINGTYPES = {
-  grondgebonden: 'Grondgebonden woningen',
-  appartementen: 'Appartementen',
+  appartementVanaf: APPARTEMENT_VANAF, // een pand met zoveel woningen of meer telt als appartementencomplex
 }
 
 // Eenvoudige projectie naar meters rond Zeeland; nauwkeurig genoeg voor vakjes van 100 m.
 const LAT0 = 51.5
+
 const M_PER_GRAAD_LAT = 110_574
+
 const M_PER_GRAAD_LON = 111_320 * Math.cos((LAT0 * Math.PI) / 180)
 
 export function naarMeters([lon, lat]) {

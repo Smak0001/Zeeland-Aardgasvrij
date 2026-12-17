@@ -1,35 +1,29 @@
 <script setup>
-import { computed, onMounted, shallowRef } from 'vue'
-import { KLASSEN, ROUTES } from '../../domain/opportunities.js'
-import { laadZeelandCijfers } from '../../application/kansenData.js'
-import { PREVIEW_KAART as previewMap } from '../../infrastructure/siteData.js'
-import { number, percent } from '../format.js'
-import { ROUTE_KLEUREN } from '../kleuren.js'
+import { computed, onMounted } from 'vue'
+import { GRENS_KANSRIJK, KLASSEN, alsPunten } from '../../domain/model/kansklassen.js'
+import { ROUTES } from '../../domain/model/routes.js'
+import { useHomepage } from '../../application/useHomepage.js'
+import { getal, procent } from '../format.js'
+import { KLASSE_KLEUREN, ROUTE_KLEUREN } from '../kleuren.js'
 
-const cijfers = shallowRef(null)
-const legend = KLASSEN.filter(({ key }) => key !== 'zeer-kansrijk')
+const { cijfers, kaartvoorbeeld, laad } = useHomepage()
+const legenda = KLASSEN.filter(({ key }) => key !== 'zeer-kansrijk')
 
-const steps = [
-  { title: 'Kies je buurt of wijk', text: 'Zoek op naam of gebruik je locatie om direct bij je eigen buurt uit te komen.' },
-  { title: 'Bekijk de kansen', text: 'Zie de kansscore en welke manier van verwarmen hier het goedkoopst is.' },
-  { title: 'Zie wat het betekent', text: 'Een eerste inschatting van de energierekening en kosten voor een gemiddelde woning.' },
+const stappen = [
+  { titel: 'Kies je buurt of wijk', tekst: 'Zoek op naam of gebruik je locatie om direct bij je eigen buurt uit te komen.' },
+  { titel: 'Bekijk de kansen', tekst: 'Zie de kansscore en welke manier van verwarmen hier het goedkoopst is.' },
+  { titel: 'Zie wat het betekent', tekst: 'Een eerste inschatting van de energierekening en kosten voor een gemiddelde woning.' },
 ]
 
-const routeShares = computed(() => {
+const routeAandelen = computed(() => {
   if (!cijfers.value) return []
-  const total = Object.values(cijfers.value.woningenPerRoute).reduce((som, aantal) => som + aantal, 0)
+  const totaal = Object.values(cijfers.value.woningenPerRoute).reduce((som, aantal) => som + aantal, 0)
   return Object.entries(cijfers.value.woningenPerRoute)
-    .map(([key, woningen]) => ({ key, label: ROUTES[key].label, woningen, share: woningen / total, color: ROUTE_KLEUREN[key] }))
-    .sort((a, b) => b.share - a.share)
+    .map(([key, woningen]) => ({ key, label: ROUTES[key].label, woningen, aandeel: woningen / totaal, kleur: ROUTE_KLEUREN[key] }))
+    .sort((a, b) => b.aandeel - a.aandeel)
 })
 
-onMounted(async () => {
-  try {
-    cijfers.value = await laadZeelandCijfers()
-  } catch {
-    // Zonder cijfers blijft de rest van de homepage gewoon bruikbaar.
-  }
-})
+onMounted(laad)
 </script>
 
 <template>
@@ -47,9 +41,9 @@ onMounted(async () => {
       </div>
     </div>
     <RouterLink class="hero-map" to="/kansenkaart" aria-label="Naar de kansenkaart">
-      <img :src="previewMap" width="600" height="596" alt="Kaart van Zeeland met de kansklasse per wijk" loading="eager">
+      <img :src="kaartvoorbeeld" width="600" height="596" alt="Kaart van Zeeland met de kansklasse per wijk" loading="eager">
       <ul class="hero-legend" aria-hidden="true">
-        <li v-for="klasse in legend" :key="klasse.key"><i :style="{ background: klasse.color }"></i>{{ klasse.label }}</li>
+        <li v-for="klasse in legenda" :key="klasse.key"><i :style="{ background: KLASSE_KLEUREN[klasse.key] }"></i>{{ klasse.label }}</li>
       </ul>
     </RouterLink>
   </section>
@@ -57,9 +51,9 @@ onMounted(async () => {
   <section class="home-steps" aria-labelledby="steps-title">
     <h2 id="steps-title" class="home-title">Zo werkt het</h2>
     <ol class="step-list">
-      <li v-for="step in steps" :key="step.title">
-        <h3>{{ step.title }}</h3>
-        <p>{{ step.text }}</p>
+      <li v-for="stap in stappen" :key="stap.titel">
+        <h3>{{ stap.titel }}</h3>
+        <p>{{ stap.tekst }}</p>
       </li>
     </ol>
   </section>
@@ -69,24 +63,24 @@ onMounted(async () => {
     <template v-if="cijfers">
       <div class="figure-grid">
         <div class="figure">
-          <strong>{{ number.format(cijfers.woningen) }}</strong>
+          <strong>{{ getal.format(cijfers.woningen) }}</strong>
           <span>woningen in {{ cijfers.buurten }} Zeeuwse buurten</span>
         </div>
         <div class="figure">
           <strong>{{ cijfers.kansrijkeBuurten }}</strong>
-          <span>kansrijke buurten, samen {{ number.format(cijfers.kansrijkeWoningen) }} woningen ({{ percent(cijfers.kansrijkeWoningen / cijfers.woningen) }})</span>
+          <span>kansrijke buurten, samen {{ getal.format(cijfers.kansrijkeWoningen) }} woningen ({{ procent(cijfers.kansrijkeWoningen / cijfers.woningen) }})</span>
         </div>
       </div>
       <div class="route-split">
         <h3>Goedkoopste manier van verwarmen, per woning</h3>
-        <div class="route-bar" role="img" :aria-label="routeShares.map((item) => `${item.label} ${percent(item.share)}`).join(', ')">
-          <span v-for="item in routeShares" :key="item.key" :style="{ flexGrow: item.share, background: item.color }"></span>
+        <div class="route-bar" role="img" :aria-label="routeAandelen.map((item) => `${item.label} ${procent(item.aandeel)}`).join(', ')">
+          <span v-for="item in routeAandelen" :key="item.key" :style="{ flexGrow: item.aandeel, background: item.kleur }"></span>
         </div>
         <ul class="route-legend">
-          <li v-for="item in routeShares" :key="item.key">
-            <i :style="{ background: item.color }" aria-hidden="true"></i>
-            <strong>{{ percent(item.share) }}</strong> {{ item.label.toLowerCase() }}
-            <small>({{ number.format(item.woningen) }} woningen)</small>
+          <li v-for="item in routeAandelen" :key="item.key">
+            <i :style="{ background: item.kleur }" aria-hidden="true"></i>
+            <strong>{{ procent(item.aandeel) }}</strong> {{ item.label.toLowerCase() }}
+            <small>({{ getal.format(item.woningen) }} woningen)</small>
           </li>
         </ul>
       </div>
@@ -98,7 +92,7 @@ onMounted(async () => {
     </p>
     <p class="figures-source">
       Bron: <a href="https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026">PBL Startanalyse aardgasvrije buurten 2026</a>.
-      "Kansrijk" betekent een kansscore van 66 of hoger; <RouterLink to="/kansenkaart">op de kansenkaart</RouterLink> lees je hoe die werkt.
+      "Kansrijk" betekent een kansscore van {{ alsPunten(GRENS_KANSRIJK) }} of hoger; <RouterLink to="/kansenkaart">op de kansenkaart</RouterLink> lees je hoe die werkt.
     </p>
   </section>
 

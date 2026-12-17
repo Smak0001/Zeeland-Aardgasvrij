@@ -1,131 +1,9 @@
-// Kansberekening op basis van de PBL Startanalyse aardgasvrije buurten.
-// Alles in dit bestand is pure rekenlogica, zodat het los te testen is.
-import { telLabels } from './energielabels.js'
-
-export const MIN_WONINGEN = 10
-export const GEWICHT_KOSTEN = 0.7
-export const GEWICHT_OMVANG = 0.3
-
-export const KLASSEN = [
-  { key: 'zeer-kansrijk', label: 'Zeer kansrijk', color: '#08519c', uitleg: 'Aardgasvrij is hier goedkoper dan doorgaan met aardgas.' },
-  { key: 'kansrijk', label: 'Kansrijk', color: '#6baed6', uitleg: 'Kansscore 66 of hoger.' },
-  { key: 'mogelijk', label: 'Mogelijk', color: '#fdae6b', uitleg: 'Kansscore 33 tot 66.' },
-  { key: 'minder-kansrijk', label: 'Minder kansrijk', color: '#d94801', uitleg: 'Kansscore lager dan 33.' },
-  { key: 'onbekend', label: 'Onbekend', color: '#bdbdbd', uitleg: 'Te weinig woningen (minder dan 10) of geen gegevens.' },
-]
-export const KLASSE_PER_KEY = new Map(KLASSEN.map((klasse) => [klasse.key, klasse]))
-
-export const STRATEGIEEN = {
-  S1: 'Elektrische warmtepomp per woning (all-electric)',
-  S2: 'Warmtenet met middelhoge of hoge temperatuur',
-  S3: 'Warmtenet met lage temperatuur',
-  S4: 'Hybride warmtepomp met groen gas',
-}
-
-// Bouwperioden volgen de isolatie-eisen: vanaf 1975 golden er voor het eerst eisen,
-// vanaf 1992 (Bouwbesluit) strengere. Voor 1946 is vooral vooroorlogse bouw.
-export const BOUWPERIODEN = [
-  { key: 'voor-1946', label: 'Vóór 1946', tot: 1946, uitleg: 'vooroorlogs, vaak zonder spouwmuur' },
-  { key: '1946-1974', label: '1946–1974', tot: 1975, uitleg: 'naoorlogse bouw, nog zonder isolatie-eisen' },
-  { key: '1975-1991', label: '1975–1991', tot: 1992, uitleg: 'eerste isolatie-eisen' },
-  { key: 'vanaf-1992', label: '1992 en later', tot: Infinity, uitleg: 'Bouwbesluit, meestal goed geïsoleerd' },
-]
-
-// De BAG gebruikt onmogelijke jaren (bijvoorbeeld 1005 of 9999) als het bouwjaar onbekend is.
-export function bouwperiodeVanJaar(jaar, ditJaar = new Date().getFullYear()) {
-  if (!Number.isInteger(jaar) || jaar < 1200 || jaar > ditJaar + 5) return null
-  return BOUWPERIODEN.find((periode) => jaar < periode.tot)
-}
-
-// Voegt de BAG-telling (arrays in de volgorde van BOUWPERIODEN) als object toe aan elke buurt.
-export function voegBouwjarenToe(buurten, bouwjaren) {
-  return buurten.map((buurt) => {
-    const telling = bouwjaren?.[buurt.code]
-    if (!telling) return { ...buurt, bouwjaren: null }
-    return {
-      ...buurt,
-      bouwjaren: Object.fromEntries(BOUWPERIODEN.map((periode, index) => [periode.key, telling.perioden[index] ?? 0])),
-    }
-  })
-}
-
-// Telt de bouwjaren van een groep buurten op (voor een wijk).
-function telBouwjaren(items) {
-  const metData = items.filter((item) => item.bouwjaren)
-  if (!metData.length) return null
-  return Object.fromEntries(BOUWPERIODEN.map(({ key }) => [key, metData.reduce((som, item) => som + item.bouwjaren[key], 0)]))
-}
-
-// Aandeel woningen per periode (0–1) en de periode met de meeste woningen.
-export function bouwjaarProfiel(gebied) {
-  const telling = gebied?.bouwjaren
-  const totaal = telling ? Object.values(telling).reduce((som, aantal) => som + aantal, 0) : 0
-  if (!totaal) return null
-  const aandelen = Object.fromEntries(BOUWPERIODEN.map(({ key }) => [key, telling[key] / totaal]))
-  const meeste = BOUWPERIODEN.reduce((beste, periode) => (telling[periode.key] > telling[beste.key] ? periode : beste)).key
-  return { totaal, aandelen, meeste }
-}
-
-// Gemeenten kiezen in hun warmteplan een route per wijk. S2 en S3 zijn voor hen
-// allebei een collectief warmtenet; het verschil zit in temperatuur en bron.
-export const ROUTES = {
-  warmtenet: { label: 'Warmtenet', strategieen: ['S2', 'S3'] },
-  'all-electric': { label: 'All-electric', strategieen: ['S1'] },
-  hybride: { label: 'Hybride (groen gas)', strategieen: ['S4'] },
-}
-
-// Labels B en D zijn het isolatieniveau waar PBL de woningen in die variant naartoe brengt.
-export const VARIANTEN = {
-  s1a: 'Luchtwarmtepomp; woningen isoleren tot label B',
-  s1b: 'Bodemwarmtepomp; woningen isoleren tot label B',
-  s2a: 'Warmtenet op restwarmte; woningen isoleren tot label B',
-  s2b: 'Warmtenet op aardwarmte (alleen waar beschikbaar); woningen isoleren tot label B',
-  s2c: 'Warmtenet op aardwarmte; woningen isoleren tot label B',
-  s2d: 'Warmtenet op restwarmte; woningen isoleren tot label D',
-  s2e: 'Warmtenet op aardwarmte (alleen waar beschikbaar); woningen isoleren tot label D',
-  s2f: 'Warmtenet op aardwarmte; woningen isoleren tot label D',
-  s3a: 'Lagetemperatuur-warmtenet (30 °C); woningen isoleren tot label B',
-  s3b: 'Warmtenet met warmte-koudeopslag (15 °C); woningen isoleren tot label B',
-  s3c: 'Warmtenet met warmte-koudeopslag (15/70 °C); woningen isoleren tot label B',
-  s3d: 'Warmtenet met warmte-koudeopslag (15/50 °C); woningen isoleren tot label B',
-  s3e: 'Warmtenet met warmte uit oppervlaktewater; woningen isoleren tot label B',
-  s3f: 'Lagetemperatuur-warmtenet (30/70 °C); woningen isoleren tot label D',
-  s3g: 'Warmtenet met warmte-koudeopslag (15 °C); woningen isoleren tot label D',
-  s3h: 'Warmtenet met warmte-koudeopslag (15/70 °C); woningen isoleren tot label D',
-  s4a: 'Hybride warmtepomp met groen gas; woningen isoleren tot label B',
-  s4b: 'Hybride warmtepomp met groen gas; woningen isoleren tot label D',
-}
-
-// Aannames voor de bewonersindicatie. Dit zijn geen PBL-cijfers: pas ze aan als er
-// actuelere consumentenprijzen (inclusief belastingen) beschikbaar zijn.
-export const AANNAMES = {
-  gasprijs: 1.3, // euro per m³
-  stroomprijs: 0.28, // euro per kWh
-  gjPerM3Gas: 0.03165, // verbrandingswaarde aardgas (Groningen-equivalent)
-  kwhPerGj: 277.78,
-}
-
-export function strategieVan(variant) {
-  const match = /^s([1-4])/i.exec(variant ?? '')
-  return match ? `S${match[1]}` : null
-}
-
-export function routeVan(variant) {
-  const strategie = strategieVan(variant)
-  return Object.keys(ROUTES).find((route) => ROUTES[route].strategieen.includes(strategie)) ?? null
-}
-
-// Een buurt heeft één route; een wijk de route met de meeste woningen.
-export function routeVanGebied(gebied) {
-  return gebied.route !== undefined ? gebied.route : routeVan(gebied.variant)
-}
-
-// Altijd PBL's goedkoopste route, ook als met `metRoute` één route voor heel Zeeland wordt vergeleken.
-export function goedkoopsteRouteVan(gebied) {
-  if (!gebied) return null
-  if (gebied.goedkoopsteRoute !== undefined) return gebied.goedkoopsteRoute
-  return routeVanGebied(gebied.goedkoopsteVariant !== undefined ? { variant: gebied.goedkoopsteVariant } : gebied)
-}
+// Domain Service: de kansberekening op basis van de PBL Startanalyse aardgasvrije buurten.
+// Scores, klassen, vergelijken per route en buurten optellen tot wijken.
+import { GEWICHT_KOSTEN, GEWICHT_OMVANG, klasseVan, MIN_WONINGEN } from '../model/kansklassen.js'
+import { MIN_GROEN_GAS_AANDEEL, ROUTES, routeVan } from '../model/routes.js'
+import { telBouwjaren } from './bouwjaren.js'
+import { telLabels } from './labeltelling.js'
 
 // Wat de vergeleken route meer (of minder) kost dan de goedkoopste route van PBL.
 // Telt maar een deel van de wijk mee (groen gas), dan zijn de bedragen niet te vergelijken.
@@ -176,14 +54,6 @@ function heeftData(gebied) {
   return Number.isFinite(gebied.kosten) && gebied.woningen >= MIN_WONINGEN
 }
 
-export function klasseVan({ kosten, kansScore }) {
-  if (kansScore == null) return 'onbekend'
-  if (kosten <= 0) return 'zeer-kansrijk'
-  if (kansScore >= 0.66) return 'kansrijk'
-  if (kansScore >= 0.33) return 'mogelijk'
-  return 'minder-kansrijk'
-}
-
 // Geeft voor elk gebied de scores en de klasse terug. De rangen worden alleen
 // bepaald over gebieden met bruikbare data, binnen dezelfde set (buurten óf wijken).
 export function beoordeel(gebieden) {
@@ -213,8 +83,6 @@ function gewogenGemiddelde(items, veld, gewicht) {
   const totaal = bruikbaar.reduce((som, item) => som + item[gewicht], 0)
   return totaal ? bruikbaar.reduce((som, item) => som + item[veld] * item[gewicht], 0) / totaal : null
 }
-
-export const MIN_GROEN_GAS_AANDEEL = 0.5
 
 // Alleen in de hybride vergelijking: welk deel van de woningen PBL groen gas toewijst.
 // Krijgt minder dan de helft groen gas, dan is hybride geen route voor de hele wijk en
@@ -308,32 +176,5 @@ export function zeelandCijfers(buurten) {
     kansrijkeBuurten: kansrijk.length,
     kansrijkeWoningen: som(kansrijk),
     woningenPerRoute,
-  }
-}
-
-// Eerste inschatting voor een gemiddelde woning in het gebied. Alle bedragen per jaar.
-export function bewonersIndicatie(gebied, aannames = AANNAMES) {
-  const velden = ['jaarlastenWoning', 'gasVoor', 'elekVoor', 'gasNa', 'elekNa']
-  if (!velden.every((veld) => Number.isFinite(gebied[veld]))) return null
-  const gasKosten = (gj) => (gj / aannames.gjPerM3Gas) * aannames.gasprijs
-  const stroomKosten = (gj) => gj * aannames.kwhPerGj * aannames.stroomprijs
-  const warmtenet = ['S2', 'S3'].includes(strategieVan(gebied.variant))
-
-  const energieVoor = gasKosten(gebied.gasVoor) + stroomKosten(gebied.elekVoor)
-  // Bij een warmtenet geldt het 'niet meer dan anders'-principe: de warmte kost
-  // ongeveer wat het aardgas kostte. Daarom tellen we die gasrekening gewoon door.
-  const warmte = warmtenet ? gasKosten(gebied.gasVoor) : 0
-  const energieNa = gasKosten(gebied.gasNa) + stroomKosten(gebied.elekNa) + warmte
-  const energieBesparing = energieVoor - energieNa
-  const netto = energieBesparing - gebied.jaarlastenWoning
-
-  return {
-    energieVoor,
-    energieNa,
-    energieBesparing,
-    jaarlasten: gebied.jaarlastenWoning,
-    netto,
-    horizon: Object.fromEntries([10, 20, 30].map((jaren) => [jaren, netto * jaren])),
-    warmtenet,
   }
 }

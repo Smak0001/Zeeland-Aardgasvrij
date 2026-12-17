@@ -1,79 +1,129 @@
+// Bewaakt het onion-model: elke afhankelijkheid wijst naar binnen, naar het domein.
+//
+//          ┌──────────────── ui ─────────────── infrastructure ───────────────┐   buitenste ring
+//          │   ┌──────────────────── application ────────────────────────┐    │   use-cases + poort
+//          │   │   ┌──────────────── domain/services ──────────────┐     │    │   berekeningen
+//          │   │   │            domain/model (kern)                │     │    │   begrippen
+//
+// main.js is de composition root: de enige plek die alle ringen kent en ze aan elkaar koppelt.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { puntInPolygoon, puntInRing, puntInRingen } from '../src/domain/geometrie.js'
-import { NIVEAUS, bereidGebiedenVoor, codeVan, naamVan } from '../src/domain/neighborhoods.js'
-import {
-  goedkoopsteRouteVan, kansenPerNiveau, meerkostenTovGoedkoopste, metRoute, metScores,
-} from '../src/domain/opportunities.js'
-import { labelProfielVanCluster, periodeVanCluster } from '../src/domain/clusters.js'
+import { BRON_FUNCTIES, controleerBronnen } from '../src/application/poorten.js'
+import { laadKansenkaartData, laadZeelandCijfers } from '../src/application/kansenData.js'
+import { maakBronnen } from '../src/infrastructure/bronnen.js'
+import { bestandsBronnen } from './helpers/bestandsBronnen.js'
 
-const kansen = JSON.parse(readFileSync(new URL('../public/data/zeeland-kansen.json', import.meta.url)))
+const SRC = fileURLToPath(new URL('../src/', import.meta.url))
 
-// De lagen mogen alleen naar binnen wijzen: ui -> application -> infrastructure/domain, en domain nergens heen.
-const REGELS = {
-  domain: ['domain'],
-  infrastructure: ['infrastructure'],
-  application: ['application', 'domain', 'infrastructure'],
+// Van binnen naar buiten. Een ring mag alleen uit zichzelf en uit de ringen erbinnen importeren.
+const RINGEN = ['domain/model', 'domain/services', 'application', 'buiten']
+// De twee delen van de buitenste ring kennen elkaar niet: de UI praat via de application-laag.
+const BUITEN = ['infrastructure', 'ui']
+const COMPOSITIE = 'main.js'
+
+// Bibliotheken per ring. Het domein is puur JavaScript; de application-laag gebruikt alleen de
+// reactiviteit van Vue; de adapters in de infrastructuur hebben niets met de UI te maken.
+const PAKKETTEN = {
+  'domain/model': [],
+  'domain/services': [],
+  application: ['vue'],
+  infrastructure: [],
+  ui: null, // alles
+}
+// Rechtstreeks de buitenwereld aanspreken mag alleen in de buitenste ring.
+const BUITENWERELD = /\bfetch\(|\bnavigator\.|\bdocument\.|\bwindow\.|\blocalStorage\b|import\.meta\.env/
+
+function bestanden(map) {
+  return readdirSync(map).flatMap((naam) => {
+    const pad = join(map, naam)
+    return statSync(pad).isDirectory() ? bestanden(pad) : [pad]
+  })
 }
 
-test('elke laag importeert alleen wat hij mag', () => {
-  for (const [laag, toegestaan] of Object.entries(REGELS)) {
-    const map = new URL(`../src/${laag}/`, import.meta.url)
-    for (const bestand of readdirSync(map)) {
-      const bron = readFileSync(new URL(bestand, map), 'utf8')
-      for (const [, pad] of bron.matchAll(/from '\.\.\/([^/']+)\//g)) {
-        assert.ok(toegestaan.includes(pad), `${laag}/${bestand} importeert uit ${pad}`)
+// 'domain/model', 'domain/services', 'application', 'infrastructure', 'ui' of 'main.js'.
+function deelVan(pad) {
+  const rel = relative(SRC, pad).split(sep).join('/')
+  if (rel === COMPOSITIE) return COMPOSITIE
+  if (rel.startsWith('domain/model/')) return 'domain/model'
+  if (rel.startsWith('domain/services/')) return 'domain/services'
+  const map = rel.split('/')[0]
+  if (['application', 'infrastructure', 'ui'].includes(map)) return map
+  // App.vue, router.js en de opmaak horen bij de UI.
+  if (['App.vue', 'router.js'].includes(rel) || rel.startsWith('assets/')) return 'ui'
+  return null
+}
+
+const ringVan = (deel) => (BUITEN.includes(deel) ? 'buiten' : deel)
+
+// Alle imports: `import x from '...'`, `export ... from '...'`, `import '...'` en `import('...')`.
+function importsVan(bron) {
+  const patronen = [/\bfrom\s+['"]([^'"]+)['"]/g, /\bimport\s+['"]([^'"]+)['"]/g, /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g]
+  return patronen.flatMap((patroon) => [...bron.matchAll(patroon)].map((match) => match[1]))
+}
+
+const code = bestanden(SRC).filter((pad) => /\.(js|vue)$/.test(pad))
+
+test('elk bestand in src hoort bij een ring', () => {
+  for (const pad of code) assert.ok(deelVan(pad), `${relative(SRC, pad)} hoort bij geen enkele ring`)
+})
+
+test('afhankelijkheden wijzen alleen naar binnen', () => {
+  for (const pad of code) {
+    const deel = deelVan(pad)
+    if (deel === COMPOSITIE) continue
+    for (const spec of importsVan(readFileSync(pad, 'utf8'))) {
+      if (!spec.startsWith('.')) continue
+      const doel = deelVan(resolve(dirname(pad), spec))
+      const naam = relative(SRC, pad)
+      assert.notEqual(doel, COMPOSITIE, `${naam} importeert de composition root`)
+      assert.ok(
+        RINGEN.indexOf(ringVan(doel)) <= RINGEN.indexOf(ringVan(deel)),
+        `${naam} (${deel}) importeert ${spec} uit een ring verder naar buiten (${doel})`,
+      )
+      if (ringVan(deel) === 'buiten' && ringVan(doel) === 'buiten') {
+        assert.equal(doel, deel, `${naam} (${deel}) importeert ${spec} uit ${doel}: die kennen elkaar niet`)
       }
-      if (laag === 'domain') assert.doesNotMatch(bron, /from '(vue|leaflet)/, `${bestand} hoort framework-vrij te zijn`)
     }
   }
 })
 
-test('punt in ring, polygoon met gat en even-oneven over ringen', () => {
-  const buiten = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
-  const gat = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
-  assert.equal(puntInRing([5, 5], buiten), true)
-  assert.equal(puntInRing([11, 5], buiten), false)
-  assert.equal(puntInPolygoon([5, 5], [buiten, gat]), false)
-  assert.equal(puntInPolygoon([2, 2], [buiten, gat]), true)
-  assert.equal(puntInRingen([5, 5], [buiten, gat]), false)
-  assert.equal(puntInRingen([2, 2], [buiten, gat]), true)
+test('elke ring gebruikt alleen de bibliotheken die erbij horen', () => {
+  for (const pad of code) {
+    const toegestaan = PAKKETTEN[deelVan(pad)]
+    if (!toegestaan) continue
+    for (const spec of importsVan(readFileSync(pad, 'utf8'))) {
+      if (spec.startsWith('.')) continue
+      const pakket = spec.split('/')[0]
+      assert.ok(toegestaan.includes(pakket), `${relative(SRC, pad)} gebruikt ${spec}`)
+    }
+  }
 })
 
-test('gebieden krijgen hun niveau en zijn op naam gesorteerd', () => {
-  const features = bereidGebiedenVoor([
-    { properties: { wijkcode: 'WK2', wijknaam: 'Zuid', gemeentenaam: 'A' } },
-    { properties: { wijkcode: 'WK1', wijknaam: 'Noord', gemeentenaam: 'A' } },
-  ], 'wijk')
-  assert.deepEqual(features.map(naamVan), ['Noord', 'Zuid'])
-  assert.equal(codeVan(features[0]), 'WK1')
-  assert.equal(NIVEAUS.wijk.plural, 'wijken')
+test('alleen de buitenste ring spreekt de browser of het netwerk aan', () => {
+  for (const pad of code) {
+    if (ringVan(deelVan(pad)) === 'buiten' || deelVan(pad) === COMPOSITIE) continue
+    assert.doesNotMatch(readFileSync(pad, 'utf8'), BUITENWERELD, `${relative(SRC, pad)} spreekt de buitenwereld aan`)
+  }
 })
 
-test('kansen per niveau geven scores voor buurten en wijken', () => {
-  const { buurt, wijk } = kansenPerNiveau(kansen.buurten)
-  assert.equal(buurt.size, kansen.buurten.length)
-  assert.ok(wijk.size > 0)
-  assert.deepEqual([...buurt.values()].map((item) => item.klasse), [...metScores(kansen.buurten).values()].map((item) => item.klasse))
+test('de infrastructuur vult de hele poort in', () => {
+  const bronnen = maakBronnen()
+  for (const naam of BRON_FUNCTIES) assert.equal(typeof bronnen[naam], 'function', naam)
+  assert.throws(() => controleerBronnen({ ...bronnen, zoekAdres: undefined }), /zoekAdres/)
 })
 
-test('bij een vergeleken route blijven de goedkoopste route en kosten bekend', () => {
-  const { buurt, wijk } = kansenPerNiveau(kansen.buurten, 'all-electric')
-  const metBeide = [...buurt.values()].find((item) => Number.isFinite(item.kosten) && Number.isFinite(item.goedkoopsteKosten))
-  assert.ok(metBeide)
-  assert.ok(meerkostenTovGoedkoopste(metBeide) >= -1e-9, 'een vaste route is nooit goedkoper dan de goedkoopste')
-  const origineel = kansen.buurten.find((item) => item.code === metBeide.code)
-  assert.equal(goedkoopsteRouteVan(metBeide), goedkoopsteRouteVan(origineel))
-  assert.ok([...wijk.values()].some((item) => item.goedkoopsteRoute !== undefined))
-  assert.equal(meerkostenTovGoedkoopste({ kosten: 10, goedkoopsteKosten: 5, groenGasAandeel: 0.6 }), null)
-  assert.equal(metRoute(kansen.buurten, ''), kansen.buurten)
-})
-
-test('clusters krijgen een periode en een labelprofiel', () => {
-  assert.equal(periodeVanCluster({ mediaan: 1968.4 }), '1946-1974')
-  assert.equal(labelProfielVanCluster({ woningen: 10 }), null)
-  const profiel = labelProfielVanCluster({ woningen: 10, labels: [1, 1, 0, 0, 0, 0, 8] })
-  assert.equal(profiel.groep, 'slecht')
-  assert.equal(profiel.metLabel, 10)
+// Een adapter die de bestanden van schijf leest (tests/helpers): de use-cases werken ermee zonder
+// één regel te veranderen. Zo test je de application-laag los van de rest.
+test('de use-cases werken met elke adapter die de poort invult', async () => {
+  const bronnen = bestandsBronnen()
+  const data = await laadKansenkaartData(bronnen)
+  assert.ok(data.gebieden.buurt.length > 0 && data.gebieden.wijk.length > 0)
+  assert.equal(data.gebieden.buurt[0].properties.niveau, 'buurt')
+  assert.ok(data.buurten.some((buurt) => buurt.bouwjaren) && data.buurten.some((buurt) => buurt.labels))
+  const cijfers = await laadZeelandCijfers(bronnen)
+  assert.equal(cijfers.buurten, data.buurten.length)
+  assert.ok(cijfers.kansrijkeWoningen <= cijfers.woningen)
 })

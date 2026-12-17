@@ -1,10 +1,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { AANNAMES } from '../../domain/opportunities.js'
-import {
-  MAATREGELEN, REKEN_AANNAMES, energieNaMaatregel, isolatieBesparing, standaardInvestering, tijdlijn, verbruikUitBuurt,
-} from '../../domain/rekenhulp.js'
-import { euro, euroCent as euro2, heelGetal as number } from '../format.js'
+import { AANNAMES } from '../../domain/model/aannames.js'
+import { MAATREGELEN, REKEN_AANNAMES, energieNaMaatregel, isolatieBesparing, standaardInvestering, tijdlijn, verbruikUitBuurt } from '../../domain/services/rekenhulp.js'
+import { euro, euroCent, heelGetal } from '../format.js'
 
 // woning: { bouwjaar, energieklasse, appartement }, buurt: PBL-record voor het startverbruik.
 const props = defineProps({
@@ -119,7 +117,7 @@ const samenvatting = computed(() => `Zelf betalen: ${terugTekst(zelf.value.terug
       <div><span>Energierekening nu</span><strong>{{ euro.format(energie.kostenVoor) }} /jaar</strong></div>
       <div><span>Energierekening daarna</span><strong>{{ euro.format(energie.kostenNa) }} /jaar</strong></div>
       <div><span>Besparing</span><strong :class="energie.besparing >= 0 ? 'positive' : 'negative'">{{ euro.format(energie.besparing) }} /jaar</strong></div>
-      <div><span>Verbruik daarna</span><strong>{{ number.format(energie.gasNa) }} m³ · {{ number.format(energie.stroomNa) }} kWh</strong></div>
+      <div><span>Verbruik daarna</span><strong>{{ heelGetal.format(energie.gasNa) }} m³ · {{ heelGetal.format(energie.stroomNa) }} kWh</strong></div>
     </div>
 
     <table class="horizon-table rekenhulp-vergelijking">
@@ -129,12 +127,12 @@ const samenvatting = computed(() => `Zelf betalen: ${terugTekst(zelf.value.terug
         <tr><th scope="row">Nu betalen</th><td>{{ euro.format(zelf.bedrag) }}</td><td>{{ euro.format(0) }}</td></tr>
         <tr><th scope="row">Aflossing en rente</th><td>—</td><td>{{ euro.format(lening.jaarlast / 12) }} /maand</td></tr>
         <tr>
-          <th scope="row">Netto per jaar tijdens de lening</th>
+          <th scope="row">Netto besparing per jaar</th>
           <td :class="zelf.nettoDaarna >= 0 ? 'positive' : 'negative'">{{ euro.format(zelf.nettoDaarna) }}</td>
           <td :class="lening.nettoTijdensLening >= 0 ? 'positive' : 'negative'">{{ euro.format(lening.nettoTijdensLening) }}</td>
         </tr>
         <tr>
-          <th scope="row">Netto per jaar daarna</th>
+          <th scope="row">Netto besparing per jaar daarna</th>
           <td :class="zelf.nettoDaarna >= 0 ? 'positive' : 'negative'">{{ euro.format(zelf.nettoDaarna) }}</td>
           <td :class="lening.nettoDaarna >= 0 ? 'positive' : 'negative'">{{ euro.format(lening.nettoDaarna) }}</td>
         </tr>
@@ -178,7 +176,7 @@ const samenvatting = computed(() => `Zelf betalen: ${terugTekst(zelf.value.terug
         <li><strong>Isoleren</strong> verlaagt die warmtevraag met {{ Math.round(isolatie * 100) }}%, op basis van het energielabel of anders het bouwjaar.</li>
         <li>Een <strong>hybride warmtepomp</strong> levert {{ REKEN_AANNAMES.hybrideAandeel * 100 }}% van de warmte met {{ REKEN_AANNAMES.scopHybride }} keer zoveel warmte als stroom; de rest blijft gas.</li>
         <li>Een <strong>volledige warmtepomp</strong> levert alle warmte met {{ REKEN_AANNAMES.scopWarmtepomp }} keer zoveel warmte als stroom. Zonder gasaansluiting vervallen ook de vaste kosten daarvan (ongeveer {{ euro.format(REKEN_AANNAMES.vastrechtGas) }} per jaar).</li>
-        <li>Prijzen: {{ euro2.format(AANNAMES.gasprijs) }} per m³ gas en {{ euro2.format(AANNAMES.stroomprijs) }} per kWh stroom, gelijk over de jaren.</li>
+        <li>Prijzen: {{ euroCent.format(AANNAMES.gasprijs) }} per m³ gas en {{ euroCent.format(AANNAMES.stroomprijs) }} per kWh stroom, gelijk over de jaren.</li>
         <li>De lening is een annuïteitenlening: elke maand hetzelfde bedrag, na de looptijd is hij afgelost.</li>
         <li>Niet meegerekend: prijsstijgingen, vervanging van de warmtepomp of cv-ketel na ongeveer 15 tot 20 jaar, en onderhoud. Een energieadviseur kan het voor jouw huis precies uitrekenen.</li>
       </ul>

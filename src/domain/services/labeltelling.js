@@ -1,24 +1,5 @@
-// Energielabels van woningen uit EP-Online (RVO). Alles in dit bestand is pure rekenlogica.
-
-// A+ t/m A+++++ tellen als A: voor de aanpak maakt dat verschil niet uit.
-export const LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
-
-// De gebruikelijke kleuren van het energielabel, van groen naar rood.
-export const LABEL_KLEUREN = {
-  A: '#00a651', B: '#4cb848', C: '#bfd730', D: '#fff200', E: '#fdb913', F: '#f37021', G: '#ed1c24',
-}
-
-// Drie groepen die passen bij de aanpak: weinig, wat of veel na-isoleren.
-export const LABELGROEPEN = {
-  goed: { label: 'Vooral A en B', labels: ['A', 'B'] },
-  redelijk: { label: 'Vooral C en D', labels: ['C', 'D'] },
-  slecht: { label: 'Vooral E, F en G', labels: ['E', 'F', 'G'] },
-}
-
-export function labelVan(energieklasse) {
-  const letter = /^([A-G])/.exec(energieklasse ?? '')?.[1]
-  return letter ?? null
-}
+// Domain Service: energielabels tellen en samenvatten per gebied of cluster.
+import { LABELGROEPEN, LABELS } from '../model/energielabels.js'
 
 // Telling per label (object { A: n, ... }) naar aandelen en de groep met de meeste woningen.
 // `totaal` is het aantal woningen in het gebied, zodat ook zichtbaar is hoeveel er een label hebben.

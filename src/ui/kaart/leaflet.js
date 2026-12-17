@@ -1,4 +1,5 @@
-// Leaflet-adapter: een basiskaart met OpenStreetMap en kleine hulpjes voor lagen.
+// Leaflet is net als Vue een UI-bibliotheek, dus dit staat in de buitenste ring bij de UI:
+// een basiskaart met OpenStreetMap en kleine hulpjes voor lagen.
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 

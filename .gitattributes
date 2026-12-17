@@ -1,0 +1,13 @@
+# Alle tekstbestanden met LF-regeleindes in git en in de werkmap, ook op Windows.
+# Zo verschijnen er geen bestanden als 'gewijzigd' alleen door andere regeleindes.
+* text=auto eol=lf
+
+# Binaire bestanden nooit omzetten.
+*.png binary
+*.jpg binary
+*.ico binary
+*.zip binary
+*.pdf binary
+*.docx binary
+*.woff binary
+*.woff2 binary

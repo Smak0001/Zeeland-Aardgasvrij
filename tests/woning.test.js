@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { aanpakVoorWoning, clusterVanPunt, isAppartement, puntInRingen } from '../src/domain/woning.js'
+import { isAppartement } from '../src/domain/model/woningtypes.js'
+import { puntInRingen } from '../src/domain/services/geometrie.js'
+import { aanpakVoorWoning, clusterVanPunt } from '../src/domain/services/woning.js'
 import {
-  adresUit, gebouwUit, lookupUrl, puntUitWkt, suggestUrl, suggestiesUit, verblijfsobjectUrl,
+  adresUit, gebouwUit, opzoekUrl, puntUitWkt, suggestieUrl, suggestiesUit, verblijfsobjectUrl,
 } from '../src/infrastructure/pdok.js'
 
 test('de zoek-URL beperkt tot adressen in Zeeland', () => {
-  const url = new URL(suggestUrl('  Nieuweweg 1 '))
+  const url = new URL(suggestieUrl('  Nieuweweg 1 '))
   assert.equal(url.searchParams.get('q'), 'Nieuweweg 1')
   assert.deepEqual(url.searchParams.getAll('fq'), ['type:adres', 'provincienaam:Zeeland'])
-  assert.equal(new URL(lookupUrl('adr-1')).searchParams.get('id'), 'adr-1')
+  assert.equal(new URL(opzoekUrl('adr-1')).searchParams.get('id'), 'adr-1')
   assert.equal(new URL(verblijfsobjectUrl('0654010000000395')).searchParams.get('identificatie'), '0654010000000395')
 })
 

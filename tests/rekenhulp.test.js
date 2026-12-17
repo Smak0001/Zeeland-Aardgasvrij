@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  REKEN_AANNAMES, energieNaMaatregel, isolatieBesparing, jaarlastLening, standaardInvestering, tijdlijn, verbruikUitBuurt,
-} from '../src/domain/rekenhulp.js'
+import { REKEN_AANNAMES, energieNaMaatregel, isolatieBesparing, jaarlastLening, standaardInvestering, tijdlijn, verbruikUitBuurt } from '../src/domain/services/rekenhulp.js'
 
 const bijna = (a, b, marge = 0.01) => assert.ok(Math.abs(a - b) <= marge, `${a} ≈ ${b}`)
 

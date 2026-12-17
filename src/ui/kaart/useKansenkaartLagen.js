@@ -1,12 +1,12 @@
 // De Leaflet-kaart van de kansenkaart. Volgt de toestand uit useKansenkaart: welke gebieden
 // en clusters zichtbaar zijn, welke geselecteerd is, en in welke kleur.
 import { onBeforeUnmount, onMounted, watch } from 'vue'
-import { L, maakKaart, naarLatLng, puntMarker, tekst } from '../../infrastructure/kaart.js'
-import { codeVan, naamVan } from '../../domain/neighborhoods.js'
-import { KLASSE_PER_KEY } from '../../domain/opportunities.js'
-import { clusterTitel } from '../../domain/clusters.js'
-import { clusterKleur } from '../kleuren.js'
-import { number } from '../format.js'
+import { L, maakKaart, naarLatLng, puntMarker, tekst } from './leaflet.js'
+import { codeVan, naamVan } from '../../domain/model/gebieden.js'
+import { KLASSE_PER_KEY } from '../../domain/model/kansklassen.js'
+import { clusterTitel } from '../../domain/services/clusters.js'
+import { KLASSE_KLEUREN, clusterKleur } from '../kleuren.js'
+import { getal } from '../format.js'
 
 const ZEELAND = [51.49, 3.85]
 
@@ -14,17 +14,17 @@ const ZEELAND = [51.49, 3.85]
 export function useKansenkaartLagen(element, kaart, { onGebiedKlik, onClusterKlik, onTegelFout } = {}) {
   const gebiedLagen = { buurt: new Map(), wijk: new Map() }
   const clusterLagen = new Map()
-  let map
+  let leafletKaart
   let zichtbaar
   let clusterGroep
   let locatieMarker
 
   function gebiedStijl(feature) {
-    const actief = codeVan(feature) === kaart.selectedCode
+    const actief = codeVan(feature) === kaart.geselecteerdeCode
     return {
       color: actief ? '#111' : '#fff',
       weight: actief ? 3 : 0.8,
-      fillColor: KLASSE_PER_KEY.get(kaart.klasseOf(feature)).color,
+      fillColor: KLASSE_KLEUREN[kaart.klasseBij(feature)],
       // Met de clusters erbij worden de buurten lichter, zodat de clusters opvallen.
       fillOpacity: kaart.clusters.tonen ? (actief ? 0.45 : 0.25) : (actief ? 0.9 : 0.7),
     }
@@ -48,37 +48,40 @@ export function useKansenkaartLagen(element, kaart, { onGebiedKlik, onClusterKli
         style: gebiedStijl,
         onEachFeature(feature, layer) {
           // Een functie, zodat de tooltip de klasse toont van de route die nu vergeleken wordt.
-          layer.bindTooltip(() => tekst(`${naamVan(feature)} · ${feature.properties.gemeentenaam} · ${KLASSE_PER_KEY.get(kaart.klasseOf(feature)).label}`))
+          layer.bindTooltip(() => tekst(`${naamVan(feature)} · ${feature.properties.gemeentenaam} · ${KLASSE_PER_KEY.get(kaart.klasseBij(feature)).label}`))
           layer.on('click', () => onGebiedKlik?.(feature))
           gebiedLagen[niveau].set(codeVan(feature), layer)
         },
       })
     }
+    // Meteen tonen wat door de filters komt: de watcher op `gefilterd` kan al gedraaid hebben
+    // voordat deze lagen bestonden (Vue garandeert geen volgorde tussen de twee watchers).
+    toonGefilterd()
   }
 
   function updateSelectie() {
     zichtbaar?.eachLayer((layer) => layer.setStyle(gebiedStijl(layer.feature)))
-    gebiedLagen[kaart.level].get(kaart.selectedCode)?.bringToFront()
+    gebiedLagen[kaart.niveau].get(kaart.geselecteerdeCode)?.bringToFront()
     clusterGroep?.bringToFront()
   }
 
   function toonGefilterd() {
     if (!zichtbaar) return
     zichtbaar.clearLayers()
-    for (const feature of kaart.filtered) {
-      const layer = gebiedLagen[kaart.level].get(codeVan(feature))
+    for (const feature of kaart.gefilterd) {
+      const layer = gebiedLagen[kaart.niveau].get(codeVan(feature))
       if (layer) zichtbaar.addLayer(layer)
     }
     updateSelectie()
     const bounds = zichtbaar.getBounds()
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [16, 16], maxZoom: 12 })
+    if (bounds.isValid()) leafletKaart.fitBounds(bounds, { padding: [16, 16], maxZoom: 12 })
   }
 
   function clusterLaag(cluster) {
     if (!clusterLagen.has(cluster.id)) {
       // Alle ringen in één polygoon: Leaflet vult met de even-oneven-regel, dus gaten blijven open.
       const layer = L.polygon(naarLatLng(cluster.ringen), clusterStijl(cluster))
-      layer.bindTooltip(tekst(`${clusterTitel(cluster)} · ${number.format(cluster.woningen)} woningen`), { sticky: true })
+      layer.bindTooltip(tekst(`${clusterTitel(cluster)} · ${getal.format(cluster.woningen)} woningen`), { sticky: true })
       layer.on('click', () => onClusterKlik?.(cluster))
       clusterLagen.set(cluster.id, layer)
     }
@@ -98,36 +101,36 @@ export function useKansenkaartLagen(element, kaart, { onGebiedKlik, onClusterKli
   }
 
   function zoomNaarGebied(feature) {
-    const layer = gebiedLagen[kaart.level].get(codeVan(feature))
-    if (layer) map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 14 })
+    const layer = gebiedLagen[kaart.niveau].get(codeVan(feature))
+    if (layer) leafletKaart.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 14 })
   }
 
   function zoomNaarCluster(cluster) {
     const layer = clusterLagen.get(cluster.id)
-    if (layer) map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 15 })
+    if (layer) leafletKaart.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 15 })
   }
 
   function toonLocatie({ lat, lon }) {
     locatieMarker?.remove()
-    locatieMarker = puntMarker([lat, lon]).bindTooltip('Jouw locatie').addTo(map)
+    locatieMarker = puntMarker([lat, lon]).bindTooltip('Jouw locatie').addTo(leafletKaart)
   }
 
   onMounted(() => {
-    map = maakKaart(element.value, { opties: { preferCanvas: true }, onTegelFout }).setView(ZEELAND, 9)
-    zichtbaar = L.featureGroup().addTo(map)
-    clusterGroep = L.featureGroup().addTo(map)
+    leafletKaart = maakKaart(element.value, { opties: { preferCanvas: true }, onTegelFout }).setView(ZEELAND, 9)
+    zichtbaar = L.featureGroup().addTo(leafletKaart)
+    clusterGroep = L.featureGroup().addTo(leafletKaart)
   })
   onBeforeUnmount(() => {
     gebiedLagen.buurt.clear()
     gebiedLagen.wijk.clear()
     clusterLagen.clear()
-    map?.remove()
+    leafletKaart?.remove()
   })
 
-  // Volgorde telt: eerst de lagen maken, dan tonen wat door de filters komt.
-  watch(() => kaart.features, maakGebiedLagen)
-  watch(() => kaart.filtered, toonGefilterd)
-  watch(() => [kaart.selectedCode, kaart.vergelijk, kaart.clusters.tonen], updateSelectie)
+  // Nieuwe gebieden: lagen maken en tonen. Andere filters: alleen opnieuw tonen.
+  watch(() => kaart.gebieden, maakGebiedLagen)
+  watch(() => kaart.gefilterd, toonGefilterd)
+  watch(() => [kaart.geselecteerdeCode, kaart.vergelijk, kaart.clusters.tonen], updateSelectie)
   watch(() => kaart.clusters.zichtbaar, toonClusters)
   watch(() => kaart.clusters.geselecteerdId, updateClusterSelectie)
 

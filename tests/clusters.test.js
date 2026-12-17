@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import {
-  CLUSTER_INSTELLINGEN, aanpakVoorCluster, beschrijfCluster, groeiClusters, maakVakjes, mediaan, naarGraden, naarMeters,
-  overBuurtgrenzen, randen,
-} from '../src/domain/clusters.js'
+import { CLUSTER_INSTELLINGEN, aanpakVoorCluster, beschrijfCluster, groeiClusters, maakVakjes, mediaan, naarGraden, naarMeters, overBuurtgrenzen, randen } from '../src/domain/services/clusters.js'
 
 const clusterData = JSON.parse(readFileSync(new URL('../public/data/zeeland-clusters.json', import.meta.url)))
 const kaart = JSON.parse(readFileSync(new URL('../public/data/zeeland-buurten-2026.geojson', import.meta.url)))

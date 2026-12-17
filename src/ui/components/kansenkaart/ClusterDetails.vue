@@ -1,10 +1,11 @@
 <script setup>
 // Details van een geselecteerde woningcluster, met de buurten waar hij in ligt.
-import { aanpakVoorCluster, clusterTitel } from '../../../domain/clusters.js'
-import { LABELGROEPEN } from '../../../domain/energielabels.js'
-import { naamVan } from '../../../domain/neighborhoods.js'
-import { KLASSE_PER_KEY, ROUTES, routeVanGebied } from '../../../domain/opportunities.js'
-import { number, percent } from '../../format.js'
+import { aanpakVoorCluster, clusterTitel } from '../../../domain/services/clusters.js'
+import { LABELGROEPEN } from '../../../domain/model/energielabels.js'
+import { naamVan } from '../../../domain/model/gebieden.js'
+import { KLASSE_PER_KEY } from '../../../domain/model/kansklassen.js'
+import { ROUTES, routeVanGebied } from '../../../domain/model/routes.js'
+import { getal, procent } from '../../format.js'
 import { clusterKleur } from '../../kleuren.js'
 import { labelItems } from '../../verdelingen.js'
 import Verdeling from '../Verdeling.vue'
@@ -12,7 +13,7 @@ import Verdeling from '../Verdeling.vue'
 defineProps({
   cluster: { type: Object, required: true },
   labels: { type: Object, default: null },
-  // [{ code, aantal, feature, record }]
+  // [{ code, aantal, feature, cijfers }]
   buurten: { type: Array, required: true },
 })
 defineEmits(['open-buurt'])
@@ -31,14 +32,14 @@ const routeLabel = (key) => ROUTES[key]?.label ?? 'Geen route'
     </span>
   </div>
   <div class="advice-stats">
-    <div><span>Woningen</span><strong>{{ number.format(cluster.woningen) }}</strong></div>
+    <div><span>Woningen</span><strong>{{ getal.format(cluster.woningen) }}</strong></div>
     <div><span>Bouwjaren (middelste 80%)</span><strong>{{ cluster.jaarVan }}–{{ cluster.jaarTot }}</strong></div>
     <div><span>Mediaan bouwjaar</span><strong>{{ cluster.mediaan }}</strong></div>
-    <div><span>In appartementencomplexen</span><strong>{{ percent(cluster.appartementen / cluster.woningen) }}</strong></div>
+    <div><span>In appartementencomplexen</span><strong>{{ procent(cluster.appartementen / cluster.woningen) }}</strong></div>
   </div>
   <Verdeling v-if="labels" titel="Energielabels" :items="labelItems(labels)" label-legenda>
-    {{ number.format(labels.metLabel) }} van de {{ number.format(cluster.woningen) }} woningen
-    ({{ percent(labels.dekking) }}) hebben een geregistreerd energielabel. {{ LABELGROEPEN[labels.groep].label }}.
+    {{ getal.format(labels.metLabel) }} van de {{ getal.format(cluster.woningen) }} woningen
+    ({{ procent(labels.dekking) }}) hebben een geregistreerd energielabel. {{ LABELGROEPEN[labels.groep].label }}.
   </Verdeling>
   <div class="household">
     <h3>Wat betekent dit vaak?</h3>
@@ -58,9 +59,9 @@ const routeLabel = (key) => ROUTES[key]?.label ?? 'Geen route'
             <button v-if="item.feature" type="button" class="link-button" @click="$emit('open-buurt', item.feature)">{{ naamVan(item.feature) }}</button>
             <template v-else>{{ item.code }}</template>
           </td>
-          <td>{{ number.format(item.aantal) }} ({{ percent(item.aantal / cluster.woningen) }})</td>
-          <td>{{ KLASSE_PER_KEY.get(item.record?.klasse ?? 'onbekend').label }}</td>
-          <td>{{ item.record ? routeLabel(routeVanGebied(item.record)) : '—' }}</td>
+          <td>{{ getal.format(item.aantal) }} ({{ procent(item.aantal / cluster.woningen) }})</td>
+          <td>{{ KLASSE_PER_KEY.get(item.cijfers?.klasse ?? 'onbekend').label }}</td>
+          <td>{{ item.cijfers ? routeLabel(routeVanGebied(item.cijfers)) : '—' }}</td>
         </tr>
       </tbody>
     </table>

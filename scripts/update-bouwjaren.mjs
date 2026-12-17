@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { findAreaAt } from '../src/domain/neighborhoods.js'
-import { BOUWPERIODEN, bouwperiodeVanJaar } from '../src/domain/opportunities.js'
+import { leesBuurtgrenzen } from './lib/grenzen.mjs'
+import { gebiedOpLocatie } from '../src/domain/services/gebieden.js'
+import { BOUWPERIODEN, bouwperiodeVanJaar } from '../src/domain/model/bouwperioden.js'
 
 // Bouwjaar van de woningen per buurt, uit de BAG (Kadaster) via PDOK.
 // Een woning is een verblijfsobject met een woonfunctie; het bouwjaar staat bij het pand
@@ -20,7 +21,8 @@ const BESTAANDE_STATUSSEN = new Set([
   'Verblijfsobject buiten gebruik',
 ])
 
-const buurtData = JSON.parse(await readFile(new URL('../public/data/zeeland-buurten-2026.geojson', import.meta.url), 'utf8'))
+// Volledige grenzen, zodat woningen vlak bij een buurtgrens in de goede buurt vallen.
+const buurtData = await leesBuurtgrenzen()
 const buurten = buurtData.features
 
 // Zeeland in tegels van 0,1 graad, zodat we meerdere tegels tegelijk kunnen ophalen.
@@ -130,7 +132,7 @@ const result = new Map(buurten.map(({ properties }) => [properties.buurtcode, { 
 let buitenBuurt = 0
 for (const [, , , pandIds, [x, y]] of woningen) {
   const candidates = boxes.filter(({ box }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]).map(({ feature }) => feature)
-  const buurt = findAreaAt(candidates, x, y)
+  const buurt = gebiedOpLocatie(candidates, x, y)
   if (!buurt) { buitenBuurt++; continue }
   // Ligt een woning in meer panden, dan nemen we het oudste bekende bouwjaar.
   const jaren = pandIds.map((id) => panden.get(id)).filter(Number.isFinite)

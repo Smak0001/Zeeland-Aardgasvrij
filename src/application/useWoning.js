@@ -1,25 +1,19 @@
 // Alles over één adres ophalen: adres, gebouw (BAG), energielabel, buurt en woningcluster.
 // Elk deel na het adres mag los mislukken; de pagina toont dan wat er wel is.
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
-import { labelVan } from '../domain/energielabels.js'
-import { ROUTES, bewonersIndicatie, bouwperiodeVanJaar, routeVanGebied } from '../domain/opportunities.js'
-import { aanpakVoorWoning, clusterVanPunt, isAppartement } from '../domain/woning.js'
-import * as pdok from '../infrastructure/pdok.js'
-import * as siteData from '../infrastructure/siteData.js'
+import { labelVan } from '../domain/model/energielabels.js'
+import { bouwperiodeVanJaar } from '../domain/model/bouwperioden.js'
+import { ROUTES, routeVanGebied } from '../domain/model/routes.js'
+import { bewonersIndicatie } from '../domain/services/bewonersindicatie.js'
+import { isAppartement } from '../domain/model/woningtypes.js'
+import { aanpakVoorWoning, clusterVanPunt } from '../domain/services/woning.js'
+import { gebruikBronnen } from './gebruikBronnen.js'
 import { laadBuurtKansen } from './kansenData.js'
-
-const STANDAARD_BRONNEN = {
-  zoekAdres: pdok.zoekAdres,
-  haalGebouw: pdok.haalGebouw,
-  laadLabelsVanGemeente: siteData.laadLabelsVanGemeente,
-  laadClusters: siteData.laadClusters,
-  laadBuurtKansen,
-}
 
 const waardeOf = (resultaat, standaard) => (resultaat.status === 'fulfilled' ? resultaat.value : standaard)
 
-export function useWoning(bronnen = {}) {
-  const bron = { ...STANDAARD_BRONNEN, ...bronnen }
+// bronnen: de poort uit poorten.js; standaard wat main.js aan de app heeft gegeven.
+export function useWoning(bronnen = gebruikBronnen()) {
   const adres = shallowRef(null)
   const gebouw = shallowRef(null)
   const label = shallowRef(undefined) // undefined = nog niet bekend, null = geen label, anders [klasse, datum]
@@ -42,15 +36,15 @@ export function useWoning(bronnen = {}) {
     buurt.value = null
     cluster.value = null
     try {
-      const gevonden = await bron.zoekAdres(id, signal)
+      const gevonden = await bronnen.zoekAdres(id, signal)
       if (!gevonden) throw new Error('Adres niet gevonden')
       adres.value = gevonden
 
       const [bag, labels, kansen, clusters] = await Promise.allSettled([
-        bron.haalGebouw(gevonden.verblijfsobject, signal),
-        bron.laadLabelsVanGemeente(gevonden.gemeentecode),
-        bron.laadBuurtKansen(),
-        bron.laadClusters(),
+        bronnen.haalGebouw(gevonden.verblijfsobject, signal),
+        bronnen.laadLabelsVanGemeente(gevonden.gemeentecode),
+        laadBuurtKansen(bronnen),
+        bronnen.laadClusters(),
       ])
       if (signal.aborted) return false
       gebouw.value = waardeOf(bag, null)

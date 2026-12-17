@@ -1,11 +1,11 @@
 // Woningclusters op de kansenkaart: groepen woningen met hetzelfde bouwjaar en type, los van
 // de buurtgrenzen. De clusters worden pas opgehaald als iemand ze aanzet; de kaart werkt ook zonder.
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { labelProfielVanCluster, periodeVanCluster } from '../domain/clusters.js'
-import { laadClusters as standaardLaadClusters } from '../infrastructure/siteData.js'
+import { labelProfielVanCluster, periodeVanCluster } from '../domain/services/clusters.js'
 
 // gemeente en bouwperiode zijn refs uit de kansenkaart: dezelfde filters gelden voor de clusters.
-export function useWoningclusters({ gemeente, bouwperiode }, { laadClusters = standaardLaadClusters } = {}) {
+// laadClusters komt uit de poort (poorten.js); useKansenkaart geeft zijn bronnen door.
+export function useWoningclusters({ gemeente, bouwperiode }, { laadClusters }) {
   const tonen = ref(false)
   const data = shallowRef(null)
   const laden = ref(false)

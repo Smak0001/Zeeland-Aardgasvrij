@@ -1,7 +1,21 @@
-// Kleuren die alleen voor de weergave bestaan. De kleuren van de kansklassen en energielabels
-// staan in het domein, omdat ook de scripts (voorbeeldkaart) ze gebruiken.
-import { BOUWPERIODEN } from '../domain/opportunities.js'
-import { periodeVanCluster } from '../domain/clusters.js'
+// Alle kleuren van de site. Ze horen bij de weergave, niet bij het domein; ook het script
+// voor de voorbeeldkaart (scripts/build-preview-map.mjs) haalt de klassekleuren hier op.
+import { BOUWPERIODEN } from '../domain/model/bouwperioden.js'
+import { periodeVanCluster } from '../domain/services/clusters.js'
+
+// Per kansklasse, van donkerblauw (zeer kansrijk) naar oranje; grijs zonder gegevens.
+export const KLASSE_KLEUREN = {
+  'zeer-kansrijk': '#08519c',
+  kansrijk: '#6baed6',
+  mogelijk: '#fdae6b',
+  'minder-kansrijk': '#d94801',
+  onbekend: '#bdbdbd',
+}
+
+// De gebruikelijke kleuren van het energielabel, van groen naar rood.
+export const LABEL_KLEUREN = {
+  A: '#00a651', B: '#4cb848', C: '#bfd730', D: '#fff200', E: '#fdb913', F: '#f37021', G: '#ed1c24',
+}
 
 // Van warm (oud, vaak slecht geïsoleerd) naar koel (nieuw); los van de kansklassekleuren.
 export const PERIODE_KLEUREN = ['#7a4e2d', '#c08a4d', '#8fb9a8', '#2f6f73']

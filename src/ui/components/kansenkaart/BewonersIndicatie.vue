@@ -1,6 +1,6 @@
 <script setup>
 // Eerste inschatting van de energierekening en jaarlasten voor een gemiddelde woning in het gebied.
-import { AANNAMES } from '../../../domain/opportunities.js'
+import { AANNAMES } from '../../../domain/model/aannames.js'
 import { euro, euroCent } from '../../format.js'
 
 defineProps({ indicatie: { type: Object, required: true } })

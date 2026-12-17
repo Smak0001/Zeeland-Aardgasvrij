@@ -48,3 +48,4 @@ data/startanalyse/
 data/bag/
 # EP-Online totaalbestand en labels per woning; npm run data:energielabels haalt ze opnieuw op
 data/ep-online/
+data/cbs/

@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { SITE, VOLLEDIG, bestandsnaam, vereenvoudig } from './lib/grenzen.mjs'
 
 const year = 2026
 const api = `https://api.pdok.nl/cbs/wijken-en-buurten-${year}/ogc/v1`
@@ -96,10 +97,12 @@ async function fetchLayer(layer) {
   }
 }
 
-const outputDirectory = new URL('../public/data/', import.meta.url)
-await mkdir(outputDirectory, { recursive: true })
+// Volledige grenzen voor de scripts (data/cbs/, niet in git), vereenvoudigd voor de site (public/data/).
+await mkdir(VOLLEDIG, { recursive: true })
+await mkdir(SITE, { recursive: true })
 for (const layer of layers) {
   const collection = await fetchLayer(layer)
-  await writeFile(new URL(`zeeland-${layer.label}-${year}.geojson`, outputDirectory), JSON.stringify(collection))
+  await writeFile(new URL(bestandsnaam(layer.label), VOLLEDIG), JSON.stringify(collection))
+  await writeFile(new URL(bestandsnaam(layer.label), SITE), JSON.stringify(await vereenvoudig(collection)))
   console.log(`${collection.features.length} grenzen van ${layer.label} opgeslagen.`)
 }
