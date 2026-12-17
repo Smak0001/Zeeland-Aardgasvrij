@@ -139,7 +139,7 @@ const samenvatting = computed(() => `Zelf betalen: ${terugTekst(zelf.value.terug
         <tr><th scope="row">Rente in totaal</th><td>—</td><td>{{ euro.format(lening.totaleRente) }}</td></tr>
         <tr><th scope="row">Terugverdiend</th><td>{{ terugTekst(zelf.terugverdienJaar) }}</td><td>{{ terugTekst(lening.terugverdienJaar) }}</td></tr>
         <tr>
-          <th scope="row">Resultaat na {{ REKEN_AANNAMES.horizon }} jaar</th>
+          <th scope="row">Resultaat besparingen na {{ REKEN_AANNAMES.horizon }} jaar</th>
           <td :class="zelf.eindstand >= 0 ? 'positive' : 'negative'">{{ euro.format(zelf.eindstand) }}</td>
           <td :class="lening.eindstand >= 0 ? 'positive' : 'negative'">{{ euro.format(lening.eindstand) }}</td>
         </tr>
