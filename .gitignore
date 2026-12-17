@@ -41,3 +41,11 @@ __screenshots__/
 
 # Vite
 *.timestamp-*-*.mjs
+
+# Ruwe PBL-downloads; npm run data:kansen haalt ze opnieuw op
+data/startanalyse/
+# Ruwe BAG-tegels; npm run data:bouwjaren haalt ze opnieuw op
+data/bag/
+# EP-Online totaalbestand en labels per woning; npm run data:energielabels haalt ze opnieuw op
+data/ep-online/
+data/cbs/

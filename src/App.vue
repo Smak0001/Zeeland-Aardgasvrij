@@ -5,6 +5,7 @@
     <nav aria-label="Hoofdnavigatie">
       <RouterLink to="/">Home</RouterLink>
       <RouterLink to="/kansenkaart">Kansenkaart</RouterLink>
+      <RouterLink to="/woning">Mijn woning</RouterLink>
     </nav>
   </header>
 

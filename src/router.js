@@ -1,11 +1,12 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import HomePage from './views/HomePage.vue'
+import HomePagina from './ui/views/HomePagina.vue'
 
 export default createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', component: HomePage },
-    { path: '/kansenkaart', component: () => import('./views/OpportunityMapPage.vue') },
+    { path: '/', component: HomePagina },
+    { path: '/kansenkaart', component: () => import('./ui/views/KansenkaartPagina.vue') },
+    { path: '/woning', component: () => import('./ui/views/WoningPagina.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior() {
